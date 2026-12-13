@@ -16,5 +16,3 @@ def load_chunks(folder: Path, max_words: int, overlap_words: int)->list[dict]:
                 'chunk_index': i
             })
     return res
-        
-        
