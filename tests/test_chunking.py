@@ -26,3 +26,21 @@ class ChunkTextTests(unittest.TestCase):
     def test_rejects_overlap_that_prevents_progress(self):
         with self.assertRaises(ValueError):
             chunk_text("one two three", max_words=2, overlap_words=2)
+
+    def test_validates_settings_even_for_blank_or_short_text(self):
+        for text in ("", " \t\n", "one"):
+            for max_words, overlap_words in ((0, 0), (-1, 0), (2, -1), (2, 2), (2, 3)):
+                with self.subTest(text=text, max_words=max_words, overlap_words=overlap_words):
+                    with self.assertRaises(ValueError):
+                        chunk_text(text, max_words, overlap_words)
+
+    def test_blank_text_produces_no_chunks(self):
+        for text in ("", " \t\n"):
+            with self.subTest(text=text):
+                self.assertEqual(chunk_text(text, max_words=3, overlap_words=1), [])
+
+    def test_normalizes_whitespace_in_short_chunks(self):
+        self.assertEqual(
+            chunk_text("  one\t\ntwo  ", max_words=3, overlap_words=1),
+            ["one two"],
+        )
