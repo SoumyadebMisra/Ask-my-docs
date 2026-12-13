@@ -1,6 +1,8 @@
 def chunk_text(text: str, max_words: int, overlap_words: int) -> list[str]:
     if not text:
         return []
+    if max_words < 0 or max_words < overlap_words or overlap_words < 0:
+        raise ValueError('Invalid max_words and overlap_words!')
     words = text.split()
     chunk_lst = []
     print(words)
