@@ -14,7 +14,13 @@ from ollama import ResponseError
 from openai import APIConnectionError, APIStatusError
 
 from answering import answer_from_hits, cited_answer
-from generation import generate_answer, generate_openai_answer, model_choices, setting
+from generation import (
+    generate_answer,
+    generate_gemini_answer,
+    generate_openai_answer,
+    model_choices,
+    setting,
+)
 from uploads import save_documents, zipped_documents
 from vector_store import create_collection, index_folder, search
 
@@ -60,7 +66,7 @@ def build_index(folder: Path):
         old_index.close()
 
 
-def answer_question(question: str, generator):
+def answer_question(question: str, generator, *, provider: str):
     hits = search(question, st.session_state.index.collection, embedding_model())
     if generator is None:
         return "Here are the closest passages from your documents.", [], hits
@@ -72,6 +78,12 @@ def answer_question(question: str, generator):
             raise
         LOGGER.warning("Ollama Cloud requires plan access or usage credits (status=402)")
         return "Hosted answers are unavailable. Expand Retrieved passages to see the closest matches.", [], hits
+
+    except requests.HTTPError as error:
+        if provider != "gemini" or error.response is None or error.response.status_code != 429:
+            raise
+        LOGGER.warning("Gemini quota or rate limit reached (status=429)")
+        return "Gemini is at its usage limit. Expand Retrieved passages to see the closest matches.", [], hits
 
     # Some models repeat the question on the first line.
     if answer.partition("\n")[0].strip().casefold() == question.casefold():
@@ -101,28 +113,36 @@ st.caption("Upload Markdown and text files, then ask questions about what they s
 if "index" not in st.session_state:
     st.session_state.update(index=None, chunk_count=0, messages=[], upload_version=0)
 
-openai_key = setting("OPENAI_API_KEY").strip()
-ollama_key = setting("OLLAMA_API_KEY").strip()
-default_provider = setting("ASK_DOCS_BACKEND", "openai" if openai_key else "local")
-labels = {"local": "Local Ollama", "cloud": "Ollama Cloud", "openai": "OpenAI"}
+api_keys = {
+    "openai": setting("OPENAI_API_KEY").strip(),
+    "cloud": setting("OLLAMA_API_KEY").strip(),
+    "gemini": setting("GEMINI_API_KEY").strip(),
+}
+default_provider = setting("ASK_DOCS_BACKEND", "openai" if api_keys["openai"] else "local")
+labels = {
+    "local": "Local Ollama", "cloud": "Ollama Cloud", "openai": "OpenAI",
+    "gemini": "Gemini", "search": "Passage search",
+}
 if default_provider not in labels:
     default_provider = "local"
 providers = [default_provider]
-providers.extend(name for name in ("cloud", "openai") if name != default_provider)
+if default_provider not in ("gemini", "search"):
+    providers.extend(name for name in ("cloud", "openai", "gemini") if name != default_provider)
 
 with st.sidebar:
     provider = st.selectbox("Answer provider", providers, format_func=labels.__getitem__)
-    cloud = provider == "cloud"
-    api_key = openai_key if provider == "openai" else ollama_key
+    api_key = api_keys.get(provider, "")
     answer_enabled = provider == "local" or bool(api_key)
-    models = model_choices(provider=provider)
-    answer_model = st.selectbox(
-        "Answer model",
-        models,
-        key=f"{provider}_answer_model",
-        disabled=not answer_enabled,
-        help="Applies to the next question. Your documents stay indexed.",
-    )
+    models = model_choices(provider=provider) if provider != "search" else ()
+    answer_model = None
+    if models:
+        answer_model = st.selectbox(
+            "Answer model",
+            models,
+            key=f"{provider}_answer_model",
+            disabled=not answer_enabled,
+            help="Applies to the next question. Your documents stay indexed.",
+        )
     st.header("Documents")
     upload_type = st.radio("Upload type", ["Folder", "ZIP file"], horizontal=True)
     version = st.session_state.upload_version
@@ -149,8 +169,10 @@ generator = None
 if answer_enabled and answer_model in models:
     if provider == "openai":
         generator = partial(generate_openai_answer, model=answer_model, api_key=api_key)
+    elif provider == "gemini":
+        generator = partial(generate_gemini_answer, model=answer_model, api_key=api_key)
     else:
-        generator = partial(generate_answer, model=answer_model, cloud=cloud, api_key=api_key)
+        generator = partial(generate_answer, model=answer_model, cloud=provider == "cloud", api_key=api_key)
 
 if index_clicked or demo_clicked:
     try:
@@ -177,8 +199,12 @@ if st.session_state.index is None:
 else:
     st.sidebar.caption(f"{st.session_state.chunk_count} passages indexed")
 
-if generator is None:
+if provider == "search":
+    st.caption("Questions return matching passages from your documents.")
+elif generator is None:
     st.caption(f"Passage search mode. Configure an API key for {labels[provider]} to generate answers.")
+elif provider == "gemini":
+    st.warning("Use public or sample documents only. Gemini receives your question and retrieved passages.")
 elif provider != "local":
     st.caption(f"{labels[provider]} receives your question and the retrieved passages.")
 
@@ -199,7 +225,7 @@ if question and question.strip():
     with st.chat_message("assistant"):
         try:
             with st.spinner("Searching your documents…"):
-                text, sources, hits = answer_question(question, generator)
+                text, sources, hits = answer_question(question, generator, provider=provider)
         except (ResponseError, APIStatusError, requests.HTTPError) as error:
             if isinstance(error, (ResponseError, APIStatusError)):
                 status = error.status_code
