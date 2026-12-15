@@ -28,3 +28,5 @@ OLLAMA_API_KEY = "your Ollama Cloud key"
 ```
 
 Set `ASK_DOCS_BACKEND = "cloud"` by itself to enable passage search without a generation key. Ollama Cloud receives the question and retrieved passages when generation is configured. Keep the key in Streamlit secrets or in the environment. [Ollama Cloud setup](https://docs.ollama.com/cloud)
+
+If Ollama Cloud returns HTTP 402, document search still works. Expand **Retrieved passages** beneath the answer. To restore generated answers, check the selected model and the credits on the account that owns the key. [Ollama Cloud usage](https://docs.ollama.com/cloud/usage)

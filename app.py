@@ -59,12 +59,19 @@ def build_index(folder: Path):
         old_index.close()
 
 
-def answer_question(question: str, generator):
+def answer_question(question: str, generator, *, cloud: bool):
     hits = search(question, st.session_state.index.collection, embedding_model())
     if generator is None:
         return "Here are the closest passages from your documents.", [], hits
 
-    answer, lookup = answer_from_hits(question, hits, generator)
+    try:
+        answer, lookup = answer_from_hits(question, hits, generator)
+    except requests.HTTPError as error:
+        if not cloud or error.response is None or error.response.status_code != 402:
+            raise
+        LOGGER.warning("Ollama Cloud requires plan access or usage credits (status=402)")
+        return "Hosted answers are unavailable. Expand Retrieved passages to see the closest matches.", [], hits
+
     # Some models repeat the question on the first line.
     if answer.partition("\n")[0].strip().casefold() == question.casefold():
         answer = answer.partition("\n")[2].strip()
@@ -179,7 +186,7 @@ if question and question.strip():
     with st.chat_message("assistant"):
         try:
             with st.spinner("Searching your documents…"):
-                text, sources, hits = answer_question(question, generator)
+                text, sources, hits = answer_question(question, generator, cloud=cloud)
         except requests.HTTPError as error:
             status = error.response.status_code if error.response is not None else None
             LOGGER.warning("Ollama rejected the answer request (cloud=%s, status=%s)", cloud, status)
