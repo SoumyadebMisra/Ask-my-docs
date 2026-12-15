@@ -1,6 +1,5 @@
 from functools import partial
 import logging
-import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -10,10 +9,11 @@ import chromadb
 import requests
 import streamlit as st
 from sentence_transformers import SentenceTransformer
-from streamlit.errors import StreamlitSecretNotFoundError
+from httpx import TransportError
+from ollama import ResponseError
 
 from answering import answer_from_hits, cited_answer
-from generation import generate_answer
+from generation import generate_answer, model_choices, setting
 from uploads import save_documents, zipped_documents
 from vector_store import create_collection, index_folder, search
 
@@ -66,8 +66,8 @@ def answer_question(question: str, generator, *, cloud: bool):
 
     try:
         answer, lookup = answer_from_hits(question, hits, generator)
-    except requests.HTTPError as error:
-        if not cloud or error.response is None or error.response.status_code != 402:
+    except ResponseError as error:
+        if error.status_code != 402:
             raise
         LOGGER.warning("Ollama Cloud requires plan access or usage credits (status=402)")
         return "Hosted answers are unavailable. Expand Retrieved passages to see the closest matches.", [], hits
@@ -100,23 +100,19 @@ st.caption("Upload Markdown and text files, then ask questions about what they s
 if "index" not in st.session_state:
     st.session_state.update(index=None, chunk_count=0, messages=[], upload_version=0)
 
-def setting(name: str, default: str) -> str:
-    if name in os.environ:
-        return os.environ[name]
-    try:
-        return st.secrets.get(name, default)
-    except StreamlitSecretNotFoundError:
-        return default
-
-
 cloud = setting("ASK_DOCS_BACKEND", "local") == "cloud"
-api_key = setting("OLLAMA_API_KEY", "")
-answer_model = setting("OLLAMA_MODEL", "gemma4:31b" if cloud else "llama3")
-generator = None if cloud and not api_key else partial(
-    generate_answer, model=answer_model, cloud=cloud, api_key=api_key
-)
+api_key = setting("OLLAMA_API_KEY").strip()
+answer_enabled = not cloud or bool(api_key)
+models = model_choices(cloud=cloud)
 
 with st.sidebar:
+    answer_model = st.selectbox(
+        "Answer model",
+        models,
+        key="cloud_answer_model" if cloud else "local_answer_model",
+        disabled=not answer_enabled,
+        help="Applies to the next question. Your documents stay indexed.",
+    )
     st.header("Documents")
     upload_type = st.radio("Upload type", ["Folder", "ZIP file"], horizontal=True)
     version = st.session_state.upload_version
@@ -138,6 +134,11 @@ with st.sidebar:
             index=None, chunk_count=0, messages=[], upload_version=version + 1
         )
         st.rerun()
+
+generator = (
+    partial(generate_answer, model=answer_model, cloud=cloud, api_key=api_key)
+    if answer_enabled and answer_model in models else None
+)
 
 if index_clicked or demo_clicked:
     try:
@@ -187,18 +188,21 @@ if question and question.strip():
         try:
             with st.spinner("Searching your documents…"):
                 text, sources, hits = answer_question(question, generator, cloud=cloud)
-        except requests.HTTPError as error:
-            status = error.response.status_code if error.response is not None else None
+        except (ResponseError, requests.HTTPError) as error:
+            if isinstance(error, ResponseError):
+                status = error.status_code
+            else:
+                status = error.response.status_code if error.response is not None else None
             LOGGER.warning("Ollama rejected the answer request (cloud=%s, status=%s)", cloud, status)
             if cloud and status in (401, 403):
                 st.error("Ollama Cloud rejected access. Check the API key and model access in Streamlit secrets.")
             elif status == 404:
-                st.error("Ollama could not find the configured model. Check OLLAMA_MODEL.")
+                st.error(f"Ollama could not find the model {answer_model}.")
             elif status == 429:
                 st.error("Ollama has reached a usage limit. Try again later.")
             else:
                 st.error("Ollama could not generate an answer. Try again later.")
-        except (requests.RequestException, KeyError) as error:
+        except (requests.RequestException, ConnectionError, TransportError, KeyError) as error:
             LOGGER.warning("Ollama answer failed (cloud=%s, error=%s)", cloud, type(error).__name__)
             if cloud:
                 st.error("Could not get a response from Ollama Cloud. Try again later.")

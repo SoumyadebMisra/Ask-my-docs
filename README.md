@@ -17,16 +17,25 @@ Try **Try sample documents**, then ask “How long do I have to send back an ove
 
 Run the unit tests with `.venv/bin/python -m unittest discover -s tests -v`.
 
+## Choose an answer model
+
+Use **Answer model** in the sidebar to switch models for the next question. The MiniLM document index and chat history stay available when you switch.
+
+Local Ollama offers `llama3` and `mistral` by default. Install the model you want in Ollama before selecting it. To show other models, set `OLLAMA_LOCAL_MODELS` to a comma-separated list of installed model names. An existing `OLLAMA_MODEL` setting still supplies the first local option when no list is set.
+
+Cloud mode offers `glm-5.3-flash`, `gpt-oss:20b`, and `gemma4:31b`. Use `OLLAMA_CLOUD_MODELS` in the server environment or Streamlit secrets to choose which models appear. The first entry in either list is the default. Cloud availability depends on the account behind the API key.
+
 ## Deploy on Streamlit Community Cloud
 
 Connect this GitHub repository in [Streamlit Community Cloud](https://share.streamlit.io/), choose the branch containing the app, and set the entry point to `app.py`. Choose Python 3.12 under Advanced settings and add the following secrets for hosted answers.
 
 ```toml
 ASK_DOCS_BACKEND = "cloud"
-OLLAMA_MODEL = "gemma4:31b"
 OLLAMA_API_KEY = "your Ollama Cloud key"
 ```
 
+Cloud answers default to `glm-5.3-flash`. To verify the connection locally, set `OLLAMA_API_KEY` in the environment or the existing Streamlit secrets location and run `.venv/bin/python -m generation` from the project root. Add `--model MODEL_NAME` to test a specific cloud model.
+
 Set `ASK_DOCS_BACKEND = "cloud"` by itself to enable passage search without a generation key. Ollama Cloud receives the question and retrieved passages when generation is configured. Keep the key in Streamlit secrets or in the environment. [Ollama Cloud setup](https://docs.ollama.com/cloud)
 
-If Ollama Cloud returns HTTP 402, document search still works. Expand **Retrieved passages** beneath the answer. To restore generated answers, check the selected model and the credits on the account that owns the key. [Ollama Cloud usage](https://docs.ollama.com/cloud/usage)
+If Ollama Cloud returns HTTP 402, document search still works. Expand **Retrieved passages** beneath the answer. To restore generated answers, check the credits on the account that owns the key. [Ollama Cloud usage](https://docs.ollama.com/cloud/usage)
