@@ -1,16 +1,18 @@
-"""Server-side Ollama adapter and cloud smoke test."""
+"""Server-side answer providers and a cloud smoke test."""
 
 import argparse
 import os
 
 from httpx import TransportError
 from ollama import Client, ResponseError
+from openai import APIConnectionError, APIStatusError, OpenAI
 import requests
 from streamlit import secrets
 from streamlit.errors import StreamlitSecretNotFoundError
 
 CLOUD_MODELS = ("glm-5.3-flash", "gpt-oss:20b", "gemma4:31b")
 LOCAL_MODELS = ("llama3", "mistral")
+OPENAI_MODELS = ("gpt-6-luna", "gpt-6.2-sol")
 
 
 def setting(name: str, default: str = "") -> str:
@@ -22,13 +24,16 @@ def setting(name: str, default: str = "") -> str:
         return default
 
 
-def model_choices(*, cloud: bool) -> tuple[str, ...]:
-    defaults = CLOUD_MODELS if cloud else LOCAL_MODELS
-    name = "OLLAMA_CLOUD_MODELS" if cloud else "OLLAMA_LOCAL_MODELS"
+def model_choices(*, provider: str) -> tuple[str, ...]:
+    name, defaults = {
+        "local": ("OLLAMA_LOCAL_MODELS", LOCAL_MODELS),
+        "cloud": ("OLLAMA_CLOUD_MODELS", CLOUD_MODELS),
+        "openai": ("OPENAI_MODELS", OPENAI_MODELS),
+    }[provider]
     configured = dict.fromkeys(model.strip() for model in setting(name).split(",") if model.strip())
     if configured:
         return tuple(configured)
-    if not cloud and (default := setting("OLLAMA_MODEL").strip()):
+    if provider == "local" and (default := setting("OLLAMA_MODEL").strip()):
         return tuple(dict.fromkeys((default, *defaults)))
     return defaults
 
@@ -65,32 +70,56 @@ def generate_answer(prompt: str, *, model: str, cloud: bool, api_key: str = "") 
     return response.json()["response"]
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Send one request through the Ollama Cloud adapter.")
-    parser.add_argument("--model", default=model_choices(cloud=True)[0], help="Ollama Cloud model name")
-    args = parser.parse_args()
-    key = setting("OLLAMA_API_KEY").strip()
+def generate_openai_answer(prompt: str, *, model: str, api_key: str) -> str:
+    key = api_key.strip()
     if not key:
-        raise SystemExit("OLLAMA_API_KEY is missing from the environment and Streamlit secrets.")
+        raise ValueError("Set OPENAI_API_KEY before calling OpenAI.")
+
+    with OpenAI(api_key=key, base_url="https://api.openai.com/v1", timeout=120) as client:
+        response = client.responses.create(
+            model=model,
+            input=prompt,
+            max_output_tokens=768,
+            store=False,
+        )
+        return response.output_text
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Send one request through an answer provider.")
+    parser.add_argument("--provider", choices=("ollama", "openai"), default="ollama")
+    parser.add_argument("--model", help="Model name for the selected provider")
+    args = parser.parse_args()
+    use_openai = args.provider == "openai"
+    key_name = "OPENAI_API_KEY" if use_openai else "OLLAMA_API_KEY"
+    key = setting(key_name).strip()
+    if not key:
+        raise SystemExit(f"{key_name} is missing from the environment and Streamlit secrets.")
+    provider = "openai" if use_openai else "cloud"
+    label = "OpenAI" if use_openai else "Ollama Cloud"
+    model = args.model or model_choices(provider=provider)[0]
 
     try:
-        reply = generate_answer(
-            "Say hello in one sentence.", model=args.model, cloud=True, api_key=key
-        )
-    except ResponseError as error:
+        prompt = "Say hello in one sentence."
+        if use_openai:
+            reply = generate_openai_answer(prompt, model=model, api_key=key)
+        else:
+            reply = generate_answer(prompt, model=model, cloud=True, api_key=key)
+    except (ResponseError, APIStatusError) as error:
         reasons = {
-            401: "The API key is missing or invalid.",
-            402: "Add usage credits to your Ollama account before retrying.",
-            404: f"Ollama could not find {args.model}.",
-            429: "The Ollama usage limit was reached. Wait for it to reset before retrying.",
+            401: "Check the API key.",
+            402: "Check the account's usage credits.",
+            403: "Check project access.",
+            404: f"Check availability of {model}.",
+            429: "Check the account's quota and rate limits.",
         }
-        reason = reasons.get(error.status_code, "Ollama rejected the request.")
-        raise SystemExit(f"Ollama Cloud returned HTTP {error.status_code}. {reason}") from None
-    except (ConnectionError, TransportError):
-        raise SystemExit("Could not connect to https://ollama.com.") from None
+        reason = reasons.get(error.status_code, "The provider rejected the request.")
+        raise SystemExit(f"{label} returned HTTP {error.status_code}. {reason}") from None
+    except (APIConnectionError, ConnectionError, TransportError):
+        raise SystemExit(f"Could not connect to {label}.") from None
 
     if not reply.strip():
-        raise SystemExit("Ollama replied without answer text.")
+        raise SystemExit("The provider returned no answer text.")
     print(reply)
 
 

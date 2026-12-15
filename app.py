@@ -11,9 +11,10 @@ import streamlit as st
 from sentence_transformers import SentenceTransformer
 from httpx import TransportError
 from ollama import ResponseError
+from openai import APIConnectionError, APIStatusError
 
 from answering import answer_from_hits, cited_answer
-from generation import generate_answer, model_choices, setting
+from generation import generate_answer, generate_openai_answer, model_choices, setting
 from uploads import save_documents, zipped_documents
 from vector_store import create_collection, index_folder, search
 
@@ -59,7 +60,7 @@ def build_index(folder: Path):
         old_index.close()
 
 
-def answer_question(question: str, generator, *, cloud: bool):
+def answer_question(question: str, generator):
     hits = search(question, st.session_state.index.collection, embedding_model())
     if generator is None:
         return "Here are the closest passages from your documents.", [], hits
@@ -100,16 +101,25 @@ st.caption("Upload Markdown and text files, then ask questions about what they s
 if "index" not in st.session_state:
     st.session_state.update(index=None, chunk_count=0, messages=[], upload_version=0)
 
-cloud = setting("ASK_DOCS_BACKEND", "local") == "cloud"
-api_key = setting("OLLAMA_API_KEY").strip()
-answer_enabled = not cloud or bool(api_key)
-models = model_choices(cloud=cloud)
+openai_key = setting("OPENAI_API_KEY").strip()
+ollama_key = setting("OLLAMA_API_KEY").strip()
+default_provider = setting("ASK_DOCS_BACKEND", "openai" if openai_key else "local")
+labels = {"local": "Local Ollama", "cloud": "Ollama Cloud", "openai": "OpenAI"}
+if default_provider not in labels:
+    default_provider = "local"
+providers = [default_provider]
+providers.extend(name for name in ("cloud", "openai") if name != default_provider)
 
 with st.sidebar:
+    provider = st.selectbox("Answer provider", providers, format_func=labels.__getitem__)
+    cloud = provider == "cloud"
+    api_key = openai_key if provider == "openai" else ollama_key
+    answer_enabled = provider == "local" or bool(api_key)
+    models = model_choices(provider=provider)
     answer_model = st.selectbox(
         "Answer model",
         models,
-        key="cloud_answer_model" if cloud else "local_answer_model",
+        key=f"{provider}_answer_model",
         disabled=not answer_enabled,
         help="Applies to the next question. Your documents stay indexed.",
     )
@@ -135,10 +145,12 @@ with st.sidebar:
         )
         st.rerun()
 
-generator = (
-    partial(generate_answer, model=answer_model, cloud=cloud, api_key=api_key)
-    if answer_enabled and answer_model in models else None
-)
+generator = None
+if answer_enabled and answer_model in models:
+    if provider == "openai":
+        generator = partial(generate_openai_answer, model=answer_model, api_key=api_key)
+    else:
+        generator = partial(generate_answer, model=answer_model, cloud=cloud, api_key=api_key)
 
 if index_clicked or demo_clicked:
     try:
@@ -166,9 +178,9 @@ else:
     st.sidebar.caption(f"{st.session_state.chunk_count} passages indexed")
 
 if generator is None:
-    st.caption("Passage search mode. The hosted answer model has not been configured.")
-elif cloud:
-    st.caption("The hosted answer model receives your question and the retrieved passages.")
+    st.caption(f"Passage search mode. Configure an API key for {labels[provider]} to generate answers.")
+elif provider != "local":
+    st.caption(f"{labels[provider]} receives your question and the retrieved passages.")
 
 for question, text, sources, hits in st.session_state.messages:
     with st.chat_message("user"):
@@ -187,27 +199,29 @@ if question and question.strip():
     with st.chat_message("assistant"):
         try:
             with st.spinner("Searching your documents…"):
-                text, sources, hits = answer_question(question, generator, cloud=cloud)
-        except (ResponseError, requests.HTTPError) as error:
-            if isinstance(error, ResponseError):
+                text, sources, hits = answer_question(question, generator)
+        except (ResponseError, APIStatusError, requests.HTTPError) as error:
+            if isinstance(error, (ResponseError, APIStatusError)):
                 status = error.status_code
             else:
                 status = error.response.status_code if error.response is not None else None
-            LOGGER.warning("Ollama rejected the answer request (cloud=%s, status=%s)", cloud, status)
-            if cloud and status in (401, 403):
-                st.error("Ollama Cloud rejected access. Check the API key and model access in Streamlit secrets.")
+            label = labels[provider]
+            LOGGER.warning("%s rejected the answer request (status=%s)", label, status)
+            if provider != "local" and status in (401, 403):
+                st.error(f"{label} rejected access. Check the API key and model access in Streamlit secrets.")
             elif status == 404:
-                st.error(f"Ollama could not find the model {answer_model}.")
+                st.error(f"{label} could not find the model {answer_model}.")
             elif status == 429:
-                st.error("Ollama has reached a usage limit. Try again later.")
+                st.error(f"{label} has reached a rate or usage limit. Check your account and try again later.")
             else:
-                st.error("Ollama could not generate an answer. Try again later.")
-        except (requests.RequestException, ConnectionError, TransportError, KeyError) as error:
-            LOGGER.warning("Ollama answer failed (cloud=%s, error=%s)", cloud, type(error).__name__)
-            if cloud:
-                st.error("Could not get a response from Ollama Cloud. Try again later.")
-            else:
+                st.error(f"{label} could not generate an answer. Try again later.")
+        except (requests.RequestException, APIConnectionError, ConnectionError, TransportError, KeyError) as error:
+            label = labels[provider]
+            LOGGER.warning("%s answer failed (error=%s)", label, type(error).__name__)
+            if provider == "local":
                 st.error("Could not reach local Ollama. Start it and try again.")
+            else:
+                st.error(f"Could not get a response from {label}. Try again later.")
         else:
             render_answer(text, sources, hits)
             st.session_state.messages.append((question, text, sources, hits))
