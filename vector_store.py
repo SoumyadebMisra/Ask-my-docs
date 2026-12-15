@@ -2,16 +2,28 @@ import chromadb
 from pathlib import Path
 from ingestion import load_chunks
 
-def open_collection(db_path: Path, *, create: bool = False):
+def create_collection(client, name: str) -> chromadb.Collection:
+    return client.get_or_create_collection(
+        name=name,
+        embedding_function=None,
+        configuration={"hnsw": {"space": "cosine"}},
+    )
+
+
+def open_collection(db_path: Path, *, create: bool = False) -> chromadb.Collection:
     client = chromadb.PersistentClient(path=str(db_path))
     if create:
-        collection = client.get_or_create_collection(name='ask-my-docs', embedding_function=None, configuration={'hnsw':{'space':'cosine'}})
-    else:
-        collection = client.get_collection(name='ask-my-docs',embedding_function=None)
-    return collection
+        return create_collection(client, "ask-my-docs")
+    return client.get_collection(name="ask-my-docs", embedding_function=None)
 
-def index_folder(folder: Path, collection, model)->int:
-    chunks = load_chunks(folder=folder, max_words=8, overlap_words=0)
+
+def index_folder(
+    folder: Path, collection: chromadb.Collection, model, *,
+    max_words: int = 8, overlap_words: int = 0, max_chunks: int | None = None,
+) -> int:
+    chunks = load_chunks(folder, max_words=max_words, overlap_words=overlap_words)
+    if max_chunks is not None and len(chunks) > max_chunks:
+        raise ValueError(f"Upload a smaller folder. The index supports up to {max_chunks:,} passages.")
     if not chunks:
         return 0
     documents = [c['text'] for c in chunks]

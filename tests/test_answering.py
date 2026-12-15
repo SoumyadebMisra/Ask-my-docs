@@ -61,3 +61,19 @@ class AnswerFromHitsTests(unittest.TestCase):
 
         self.assertEqual(result, ("I couldn't find that in the documents.", {}))
         generate.assert_not_called()
+
+
+class CitedAnswerTests(unittest.TestCase):
+    def test_returns_only_the_cited_source(self):
+        from answering import cited_answer
+
+        returns = {"source": "returns.md", "chunk_index": 0}
+        lookup = {1: returns, 2: {"source": "shipping.txt", "chunk_index": 0}}
+        self.assertEqual(cited_answer("30 days [1].", lookup), ("30 days [1].", {1: returns}))
+
+    def test_uses_fallback_for_a_missing_or_invalid_citation(self):
+        from answering import FALLBACK, cited_answer
+
+        for answer in ("No gift wrapping.", "30 days [99].", f"Gift wrapping?\n{FALLBACK}"):
+            with self.subTest(answer=answer):
+                self.assertEqual(cited_answer(answer, {1: {"source": "returns.md"}}), (FALLBACK, {}))
