@@ -180,9 +180,23 @@ if question and question.strip():
         try:
             with st.spinner("Searching your documents…"):
                 text, sources, hits = answer_question(question, generator)
-        except (requests.RequestException, KeyError):
-            LOGGER.warning("Answer model call failed", exc_info=False)
-            st.error("The answer model is unavailable. Check Ollama and try again.")
+        except requests.HTTPError as error:
+            status = error.response.status_code if error.response is not None else None
+            LOGGER.warning("Ollama rejected the answer request (cloud=%s, status=%s)", cloud, status)
+            if cloud and status in (401, 403):
+                st.error("Ollama Cloud rejected access. Check the API key and model access in Streamlit secrets.")
+            elif status == 404:
+                st.error("Ollama could not find the configured model. Check OLLAMA_MODEL.")
+            elif status == 429:
+                st.error("Ollama has reached a usage limit. Try again later.")
+            else:
+                st.error("Ollama could not generate an answer. Try again later.")
+        except (requests.RequestException, KeyError) as error:
+            LOGGER.warning("Ollama answer failed (cloud=%s, error=%s)", cloud, type(error).__name__)
+            if cloud:
+                st.error("Could not get a response from Ollama Cloud. Try again later.")
+            else:
+                st.error("Could not reach local Ollama. Start it and try again.")
         else:
             render_answer(text, sources, hits)
             st.session_state.messages.append((question, text, sources, hits))
