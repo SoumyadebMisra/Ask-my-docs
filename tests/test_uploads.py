@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from uploads import save_documents, zipped_documents
+from askmydocs.uploads import save_documents, zipped_documents
 
 
 class UploadTests(unittest.TestCase):

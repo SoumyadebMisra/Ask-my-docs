@@ -1,6 +1,6 @@
 import chromadb
 from pathlib import Path
-from ingestion import load_chunks
+from askmydocs.ingestion import load_chunks
 
 def create_collection(client, name: str) -> chromadb.Collection:
     return client.get_or_create_collection(

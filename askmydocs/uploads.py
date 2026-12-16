@@ -5,7 +5,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from stat import S_ISLNK
 from zipfile import BadZipFile, ZipFile
 
-from ingestion import SUPPORTED_EXTENSIONS
+from askmydocs.ingestion import SUPPORTED_EXTENSIONS
 
 MAX_FILES = 100
 MAX_BYTES = 2 * 1024 * 1024

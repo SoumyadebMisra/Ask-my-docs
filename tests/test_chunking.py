@@ -1,6 +1,6 @@
 import unittest
 
-from chunking import chunk_text
+from askmydocs.chunking import chunk_text
 
 
 class ChunkTextTests(unittest.TestCase):

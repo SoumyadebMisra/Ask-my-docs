@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from uploads import document_path, save_documents
+from askmydocs.uploads import document_path, save_documents
 
 
 class Workspace:

@@ -1,5 +1,5 @@
-from retrieval import rank_chunks
-from ingestion import load_chunks
+from askmydocs.retrieval import rank_chunks
+from askmydocs.ingestion import load_chunks
 from pathlib import Path
 from sentence_transformers import SentenceTransformer
 

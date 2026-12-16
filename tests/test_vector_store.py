@@ -9,7 +9,7 @@ from chromadb.errors import NotFoundError
 
 class OpenCollectionTests(unittest.TestCase):
     def test_create_and_reopen_preserves_records_and_cosine_distance(self):
-        from vector_store import open_collection
+        from askmydocs.vector_store import open_collection
 
         with TemporaryDirectory() as directory:
             db_path = Path(directory) / "index"
@@ -29,7 +29,7 @@ class OpenCollectionTests(unittest.TestCase):
             self.assertEqual(reopened_for_indexing.count(), 1)
 
     def test_open_without_create_requires_an_existing_collection(self):
-        from vector_store import open_collection
+        from askmydocs.vector_store import open_collection
 
         with TemporaryDirectory() as directory:
             db_path = Path(directory) / "index"
@@ -39,7 +39,7 @@ class OpenCollectionTests(unittest.TestCase):
 
 class IndexFolderTests(unittest.TestCase):
     def test_stores_aligned_records_in_one_batch_without_duplicates(self):
-        from vector_store import index_folder, open_collection
+        from askmydocs.vector_store import index_folder, open_collection
 
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -71,7 +71,7 @@ class IndexFolderTests(unittest.TestCase):
             self.assertEqual(written, 2)
 
     def test_empty_folder_returns_zero_without_embedding(self):
-        from vector_store import index_folder, open_collection
+        from askmydocs.vector_store import index_folder, open_collection
 
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -88,7 +88,7 @@ class IndexFolderTests(unittest.TestCase):
 
 class SearchTests(unittest.TestCase):
     def test_returns_ranked_passages_with_sources_and_cosine_scores(self):
-        from vector_store import open_collection, search
+        from askmydocs.vector_store import open_collection, search
 
         with TemporaryDirectory() as directory:
             collection = open_collection(Path(directory) / "index", create=True)
@@ -118,7 +118,7 @@ class SearchTests(unittest.TestCase):
             self.assertEqual(len(search(question, collection, model, k=1)), 1)
 
     def test_empty_collection_returns_no_hits_without_embedding(self):
-        from vector_store import open_collection, search
+        from askmydocs.vector_store import open_collection, search
 
         with TemporaryDirectory() as directory:
             collection = open_collection(Path(directory) / "index", create=True)
@@ -128,7 +128,7 @@ class SearchTests(unittest.TestCase):
             model.encode.assert_not_called()
 
     def test_rejects_invalid_inputs_even_when_collection_is_empty(self):
-        from vector_store import open_collection, search
+        from askmydocs.vector_store import open_collection, search
 
         with TemporaryDirectory() as directory:
             collection = open_collection(Path(directory) / "index", create=True)

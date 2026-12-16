@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from ingestion import load_chunks
+from askmydocs.ingestion import load_chunks
 
 
 class LoadChunksTests(unittest.TestCase):
