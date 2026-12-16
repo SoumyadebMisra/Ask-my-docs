@@ -5,4 +5,4 @@ ollama==0.6.5
 openai==3.69.1
 requests>=2.32.4,<3
 sentence-transformers==6.3.0
-streamlit==1.68.0
+streamlit[auth]==1.68.0

@@ -13,6 +13,7 @@ from httpx import TransportError
 from ollama import ResponseError
 from openai import APIConnectionError, APIStatusError
 
+from askmydocs.auth import Actor, account, configured
 from askmydocs.answering import answer_from_hits, cited_answer
 from askmydocs.editing import ai_draft, check_draft, draft_edit
 from askmydocs.generation import (
@@ -189,6 +190,46 @@ def render_answer(text, sources, hits):
                 st.text(f"{hit['source']}\n{hit['text']}")
 
 
+def clear_workspace():
+    for name in ("index", "workspace"):
+        if resource := st.session_state.get(name):
+            resource.close()
+    st.session_state.update(
+        index=None, workspace=None, chunk_count=0, messages=[], draft=None,
+        upload_version=st.session_state.get("upload_version", 0) + 1,
+    )
+
+
+def session_actor() -> Actor:
+    if "guest_id" not in st.session_state:
+        st.session_state.guest_id = uuid4().hex
+    actor = Actor(st.session_state.guest_id, member=False)
+    if configured() and st.user.is_logged_in:
+        member = account(st.user.to_dict())
+        if member is None:
+            clear_workspace()
+            st.logout()
+        else:
+            actor = member
+    previous_actor = st.session_state.get("actor")
+    if previous_actor is not None and previous_actor != actor:
+        clear_workspace()
+    st.session_state.actor = actor
+    return actor
+
+
+def render_auth(actor: Actor):
+    if not configured():
+        return
+    if actor.member:
+        if st.sidebar.button("Sign out"):
+            clear_workspace()
+            st.logout()
+    elif st.sidebar.button("Sign in or create account"):
+        clear_workspace()
+        st.login()
+
+
 def run():
     st.set_page_config(page_title="Ask My Docs", page_icon="📚", layout="centered")
     st.title("Ask My Docs")
@@ -196,6 +237,9 @@ def run():
 
     if "index" not in st.session_state:
         st.session_state.update(index=None, workspace=None, chunk_count=0, messages=[], upload_version=0)
+
+    actor = session_actor()
+    render_auth(actor)
 
     api_keys = {
         "openai": setting("OPENAI_API_KEY").strip(),
@@ -243,12 +287,7 @@ def run():
         index_clicked = st.button("Index documents", type="primary", disabled=not (archive or files))
         demo_clicked = st.button("Try sample documents")
         if st.session_state.get("workspace") and st.button("Clear documents"):
-            if st.session_state.index is not None:
-                st.session_state.index.close()
-            st.session_state.workspace.close()
-            st.session_state.update(
-                index=None, workspace=None, chunk_count=0, messages=[], draft=None, upload_version=version + 1
-            )
+            clear_workspace()
             st.rerun()
 
     generator = None
