@@ -104,6 +104,7 @@ def refresh_edited_source(workspace, draft):
 
 
 def apply_draft(workspace, draft, actor, store):
+    require_member(actor)
     check_draft(workspace, draft)
     index = st.session_state.index
     if index is None:
@@ -112,7 +113,6 @@ def apply_draft(workspace, draft, actor, store):
     if index.collection.count() - len(old_ids) + len(chunk_text(draft.replacement, 100, 20)) > 2_000:
         raise ValueError("This edit would exceed the 2,000 passage limit.")
     if project := workspace.project:
-        require_member(actor)
         if store is None:
             raise ValueError("Saved project storage is unavailable.")
         snapshot = workspace.archive(replacement=(draft.source, draft.replacement))
@@ -130,6 +130,7 @@ def apply_draft(workspace, draft, actor, store):
 
 
 def render_editor(workspace, source, generator, actor, store):
+    require_member(actor)
     with st.expander("Edit file"):
         mode = st.radio("Editing method", ("Manual", "AI"), horizontal=True)
         original = workspace.file(source).read_bytes().decode("utf-8")
@@ -168,11 +169,19 @@ def render_editor(workspace, source, generator, actor, store):
             st.error("Could not finish the edit operation. Rebuild the index if needed.")
 
 
-def local_edit_enabled() -> bool:
-    return (
-        setting("ASK_DOCS_DEV_EDIT") == "true"
-        and urlsplit(st.context.url or "").hostname in ("localhost", "127.0.0.1", "::1")
-    )
+def editor_generator(provider: str, generator):
+    if provider == "local" and urlsplit(st.context.url or "").hostname in (
+        "localhost", "127.0.0.1", "::1",
+    ):
+        return generator
+    if provider == "gemini" and setting("ASK_DOCS_HOSTED_AI_EDITS") == "true":
+        return generator
+    return None
+
+
+def project_download(workspace, actor):
+    require_member(actor)
+    return workspace.archive()
 
 
 def answer_question(question: str, generator, *, provider: str, source: str | None = None):
@@ -246,15 +255,22 @@ def session_actor() -> Actor:
 
 
 def render_auth(actor: Actor):
-    if not configured():
-        return
+    auth_enabled = configured()
     if actor.member:
         if st.sidebar.button("Sign out"):
             clear_workspace()
             st.logout()
-    elif st.sidebar.button("Sign in or create account"):
-        clear_workspace()
-        st.login()
+    else:
+        if auth_enabled and st.sidebar.button("Sign in or create account"):
+            clear_workspace()
+            st.login()
+        if not st.session_state.get("continue_as_guest"):
+            st.info("Sign in to edit and save projects, or continue as a guest to ask questions.")
+            if st.button("Continue as guest"):
+                st.session_state.continue_as_guest = True
+                st.rerun()
+            st.stop()
+        st.sidebar.caption("Guest · temporary projects and questions")
 
 
 def run():
@@ -427,9 +443,9 @@ def run():
                 st.code(file.read_text(encoding="utf-8"), language=None, wrap_lines=True)
                 if st.checkbox("Ask about this file only", key=f"scope-{workspace.id}"):
                     source = selected
-        if selected and local_edit_enabled():
-            render_editor(workspace, selected, generator if provider == "local" else None, actor, store)
-            st.download_button("Download project ZIP", workspace.archive(), "project.zip")
+        if selected and actor.member:
+            render_editor(workspace, selected, editor_generator(provider, generator), actor, store)
+            st.download_button("Download project ZIP", project_download(workspace, actor), "project.zip")
         if st.session_state.index is None and st.button("Rebuild index"):
             try:
                 st.session_state.index, st.session_state.chunk_count = create_index(workspace)
