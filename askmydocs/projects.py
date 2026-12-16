@@ -72,6 +72,9 @@ class ProjectStore:
         rows = self._request("GET", "/rest/v1/workspace_projects", params=params).json()
         return [Project.from_row(row) for row in rows]
 
+    def take_rate(self, limits: list[dict]) -> int:
+        return self._rpc("take_workspace_rate", {"p_limits": limits})
+
     def get(self, actor: Actor, project_id: str) -> Project:
         projects = self.list(actor, project_id=project_id)
         if not projects:

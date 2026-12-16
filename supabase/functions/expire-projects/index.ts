@@ -30,5 +30,6 @@ Deno.serve(async (request) => {
     if (error) failed = true;
   }
   const { error: cleanupError } = await db.rpc("remove_empty_expired_workspaces");
-  return Response.json({ examined: due.length }, { status: failed || cleanupError ? 503 : 200 });
+  const { error: rateError } = await db.rpc("prune_workspace_rates");
+  return Response.json({ examined: due.length }, { status: failed || cleanupError || rateError ? 503 : 200 });
 });

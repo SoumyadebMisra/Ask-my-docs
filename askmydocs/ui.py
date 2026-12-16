@@ -24,6 +24,7 @@ from askmydocs.generation import (
     model_choices,
     setting,
 )
+from askmydocs.limits import LimitReached, consume
 from askmydocs.projects import MAX_SNAPSHOT_BYTES, configured_store
 from askmydocs.uploads import zipped_documents
 from askmydocs.workspace import Workspace
@@ -129,7 +130,7 @@ def apply_draft(workspace, draft, actor, store):
     refresh_edited_source(workspace, draft)
 
 
-def render_editor(workspace, source, generator, actor, store):
+def render_editor(workspace, source, generator, actor, store, rate_store):
     require_member(actor)
     with st.expander("Edit file"):
         mode = st.radio("Editing method", ("Manual", "AI"), horizontal=True)
@@ -146,6 +147,8 @@ def render_editor(workspace, source, generator, actor, store):
                 with st.form(f"ai-{field_key}"):
                     instruction = st.text_area("Describe the change", max_chars=1_000)
                     if st.form_submit_button("Propose edit"):
+                        if instruction.strip():
+                            consume(actor, "draft", rate_store)
                         st.session_state.draft = ai_draft(workspace, source, instruction, generator)
             else:
                 st.caption("AI edits require an enabled model. Manual edits are available.")
@@ -162,7 +165,7 @@ def render_editor(workspace, source, generator, actor, store):
                 if st.button("Discard draft"):
                     st.session_state.draft = None
                     st.rerun()
-        except ValueError as error:
+        except (ValueError, LimitReached) as error:
             st.error(str(error))
         except Exception:
             LOGGER.exception("Edit operation failed")
@@ -284,10 +287,11 @@ def run():
     actor = session_actor()
     render_auth(actor)
     try:
-        store = configured_store() if actor.member else None
+        rate_store = configured_store()
     except ValueError:
-        store = None
-        st.error("Saved projects are unavailable. Check the storage configuration.")
+        st.error("Projects are unavailable. Check the storage configuration.")
+        st.stop()
+    store = rate_store if actor.member else None
     current = st.session_state.workspace
     if current is not None and current.project is not None:
         try:
@@ -381,11 +385,12 @@ def run():
     if project_to_open:
         try:
             with st.spinner("Opening saved project…"):
+                consume(actor, "index", rate_store)
                 project, contents = store.open(actor, project_to_open)
                 workspace = Workspace(zipped_documents(contents, max_archive_bytes=MAX_SNAPSHOT_BYTES))
                 workspace.project = project
                 build_index(workspace)
-        except ValueError as error:
+        except (ValueError, LimitReached) as error:
             st.error(str(error))
         except Exception:
             LOGGER.exception("Could not open saved project")
@@ -394,6 +399,7 @@ def run():
     if index_clicked or demo_clicked:
         try:
             with st.spinner("Indexing documents…"):
+                consume(actor, "index", rate_store)
                 if demo_clicked:
                     documents = (
                         (path.relative_to(DEMO_FOLDER).as_posix(), path.read_bytes())
@@ -410,7 +416,7 @@ def run():
                     build_index(Workspace(documents), lambda ws: store.create(actor, project_name, ws.archive()))
                 else:
                     build_index(Workspace(documents))
-        except ValueError as error:
+        except (ValueError, LimitReached) as error:
             st.error(str(error))
         except Exception:
             LOGGER.exception("Document indexing failed")
@@ -444,12 +450,15 @@ def run():
                 if st.checkbox("Ask about this file only", key=f"scope-{workspace.id}"):
                     source = selected
         if selected and actor.member:
-            render_editor(workspace, selected, editor_generator(provider, generator), actor, store)
+            render_editor(workspace, selected, editor_generator(provider, generator), actor, store, rate_store)
             st.download_button("Download project ZIP", project_download(workspace, actor), "project.zip")
         if st.session_state.index is None and st.button("Rebuild index"):
             try:
+                consume(actor, "index", rate_store)
                 st.session_state.index, st.session_state.chunk_count = create_index(workspace)
                 st.rerun()
+            except LimitReached as error:
+                st.error(str(error))
             except Exception:
                 LOGGER.exception("Project index rebuild failed")
                 st.error("Could not rebuild the index. Try again.")
@@ -471,7 +480,14 @@ def run():
         with st.chat_message("assistant"):
             try:
                 with st.spinner("Searching your documents…"):
+                    try:
+                        consume(actor, "ask", rate_store)
+                    except requests.RequestException:
+                        st.error("Question limits could not be verified. Try again shortly.")
+                        return
                     text, sources, hits = answer_question(question, generator, provider=provider, source=source)
+            except LimitReached as error:
+                st.warning(str(error))
             except (ResponseError, APIStatusError, requests.HTTPError) as error:
                 if isinstance(error, (ResponseError, APIStatusError)):
                     status = error.status_code
