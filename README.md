@@ -15,7 +15,13 @@ ollama pull llama3
 
 Try **Try sample documents**, then ask “How long do I have to send back an overseas order?” The first index loads the embedding model. The app accepts up to 100 UTF-8 documents and 2 MB of text per upload. Each browser session has its own index and chat. **Clear documents** removes both from the session.
 
-Run the unit tests with `.venv/bin/python -m unittest discover -s tests -v`.
+Run the tests with `.venv/bin/python -m unittest discover -s tests -v`.
+
+## Project workspace
+
+Choose **Continue as guest** for a temporary folder and cited search. Signed-in members can save up to five private projects, preview and approve edits, and export the revised folder as a ZIP. Saved projects expire 30 days after upload.
+
+For staging and hosted setup, follow [authentication](docs/04-auth.md), [Supabase storage and cleanup](docs/05-persistence.md), [guest and member permissions](docs/06-guest-permissions.md), and [rate limiting](docs/07-rate-limits.md). For a global public demo without hosted model calls, set `ASK_DOCS_BACKEND = "search"`.
 
 ## Choose an answer model
 

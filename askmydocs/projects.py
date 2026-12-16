@@ -59,7 +59,7 @@ class ProjectStore:
         response = self._request("POST", f"/rest/v1/rpc/{name}", json=payload)
         return response.json() if response.content else None
 
-    def list(self, actor: Actor, *, project_id: str | None = None) -> list[Project]:
+    def list_owned(self, actor: Actor, *, project_id: str | None = None) -> list[Project]:
         params = {
             "owner_key": f"eq.{require_member(actor)}",
             "expires_at": "gt.now",
@@ -76,7 +76,7 @@ class ProjectStore:
         return self._rpc("take_workspace_rate", {"p_limits": limits})
 
     def get(self, actor: Actor, project_id: str) -> Project:
-        projects = self.list(actor, project_id=project_id)
+        projects = self.list_owned(actor, project_id=project_id)
         if not projects:
             raise ValueError("This project is unavailable or has expired.")
         return projects[0]

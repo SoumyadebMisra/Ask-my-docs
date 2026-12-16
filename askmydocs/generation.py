@@ -14,6 +14,12 @@ CLOUD_MODELS = ("glm-5.3-flash", "gpt-oss:20b", "gemma4:31b")
 LOCAL_MODELS = ("llama3", "mistral", "gpt-oss:20b", "gpt-oss:120b")
 OPENAI_MODELS = ("gpt-6-luna", "gpt-6.2-sol")
 GEMINI_MODELS = ("gemini-3.1-flash-lite",)
+EDIT_FORMAT = {
+    "type": "object",
+    "properties": {"replacement": {"type": "string"}},
+    "required": ["replacement"],
+    "additionalProperties": False,
+}
 
 
 def setting(name: str, default: str = "") -> str:
@@ -41,7 +47,9 @@ def model_choices(*, provider: str) -> tuple[str, ...]:
     return defaults
 
 
-def generate_answer(prompt: str, *, model: str, cloud: bool, api_key: str = "") -> str:
+def generate_answer(
+    prompt: str, *, model: str, cloud: bool, api_key: str = "", editing: bool = False,
+) -> str:
     if cloud:
         key = api_key.strip()
         if not key:
@@ -69,6 +77,10 @@ def generate_answer(prompt: str, *, model: str, cloud: bool, api_key: str = "") 
         payload["think"] = "low"
         payload["options"]["num_predict"] = 768
 
+    if editing:
+        payload["format"] = EDIT_FORMAT
+        payload["options"].update(num_predict=8_192, num_ctx=16_384)
+
     response = requests.post(
         "http://127.0.0.1:11434/api/generate",
         json=payload,
@@ -93,19 +105,27 @@ def generate_openai_answer(prompt: str, *, model: str, api_key: str) -> str:
         return response.output_text
 
 
-def generate_gemini_answer(prompt: str, *, model: str, api_key: str) -> str:
+def generate_gemini_answer(
+    prompt: str, *, model: str, api_key: str, editing: bool = False,
+) -> str:
     key = api_key.strip()
     if not key:
         raise ValueError("Set GEMINI_API_KEY before calling Gemini.")
     if model not in GEMINI_MODELS:
         raise ValueError("Select a Gemini model configured for this app.")
 
+    config = {"maxOutputTokens": 512}
+    if editing:
+        config.update(
+            maxOutputTokens=8_192, responseMimeType="application/json", responseJsonSchema=EDIT_FORMAT
+        )
+
     response = requests.post(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
         headers={"x-goog-api-key": key},
         json={
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"maxOutputTokens": 512},
+            "generationConfig": config,
         },
         timeout=(5, 60),
     )

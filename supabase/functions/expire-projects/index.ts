@@ -1,9 +1,10 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const secret = Deno.env.get("PROJECT_CLEANUP_TOKEN");
+const keys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}");
 const db = createClient(
   Deno.env.get("SUPABASE_URL")!,
-  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+  keys.default ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
 );
 
 Deno.serve(async (request) => {

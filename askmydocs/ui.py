@@ -173,12 +173,14 @@ def render_editor(workspace, source, generator, actor, store, rate_store):
 
 
 def editor_generator(provider: str, generator):
+    if generator is None:
+        return None
     if provider == "local" and urlsplit(st.context.url or "").hostname in (
         "localhost", "127.0.0.1", "::1",
     ):
-        return generator
+        return partial(generator, editing=True)
     if provider == "gemini" and setting("ASK_DOCS_HOSTED_AI_EDITS") == "true":
-        return generator
+        return partial(generator, editing=True)
     return None
 
 
@@ -340,7 +342,7 @@ def run():
         project_to_open = None
         if store is not None:
             try:
-                saved_projects = {project.id: project for project in store.list(actor)}
+                saved_projects = {project.id: project for project in store.list_owned(actor)}
             except requests.RequestException:
                 saved_projects = {}
                 st.warning("Saved projects are unavailable right now.")
