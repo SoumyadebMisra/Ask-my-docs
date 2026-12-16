@@ -1,7 +1,6 @@
 from functools import partial
 import logging
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from uuid import uuid4
 from weakref import finalize
 
@@ -21,7 +20,8 @@ from generation import (
     model_choices,
     setting,
 )
-from uploads import save_documents, zipped_documents
+from uploads import zipped_documents
+from workspace import Workspace
 from vector_store import create_collection, index_folder, search
 
 DEMO_FOLDER = Path(__file__).with_name("company-doc")
@@ -48,26 +48,32 @@ class DocumentIndex:
         self.close = finalize(self, client.delete_collection, name=name)
 
 
-def build_index(folder: Path):
+def build_index(workspace: Workspace):
     index = DocumentIndex(chroma_client())
     try:
         count = index_folder(
-            folder, index.collection, embedding_model(),
+            workspace.root, index.collection, embedding_model(),
             max_words=100, overlap_words=20, max_chunks=2_000,
         )
         if not count:
             raise ValueError("No readable Markdown or text was found in that folder.")
     except Exception:
         index.close()
+        workspace.close()
         raise
     old_index = st.session_state.index
-    st.session_state.update(index=index, chunk_count=count, messages=[])
+    old_workspace = st.session_state.get("workspace")
+    st.session_state.update(index=index, workspace=workspace, chunk_count=count, messages=[])
+    if old_workspace is not None:
+        old_workspace.close()
     if old_index is not None:
         old_index.close()
 
 
-def answer_question(question: str, generator, *, provider: str):
-    hits = search(question, st.session_state.index.collection, embedding_model())
+def answer_question(question: str, generator, *, provider: str, source: str | None = None):
+    hits = search(question, st.session_state.index.collection, embedding_model(), source=source)
+    if not hits:
+        return "No matching passages were found.", [], []
     if generator is None:
         return "Here are the closest passages from your documents.", [], hits
 
@@ -111,7 +117,7 @@ st.title("Ask My Docs")
 st.caption("Upload Markdown and text files, then ask questions about what they say.")
 
 if "index" not in st.session_state:
-    st.session_state.update(index=None, chunk_count=0, messages=[], upload_version=0)
+    st.session_state.update(index=None, workspace=None, chunk_count=0, messages=[], upload_version=0)
 
 api_keys = {
     "openai": setting("OPENAI_API_KEY").strip(),
@@ -160,8 +166,9 @@ with st.sidebar:
     demo_clicked = st.button("Try sample documents")
     if st.session_state.index is not None and st.button("Clear documents"):
         st.session_state.index.close()
+        st.session_state.workspace.close()
         st.session_state.update(
-            index=None, chunk_count=0, messages=[], upload_version=version + 1
+            index=None, workspace=None, chunk_count=0, messages=[], upload_version=version + 1
         )
         st.rerun()
 
@@ -178,16 +185,16 @@ if index_clicked or demo_clicked:
     try:
         with st.spinner("Indexing documents…"):
             if demo_clicked:
-                build_index(DEMO_FOLDER)
+                documents = (
+                    (path.relative_to(DEMO_FOLDER).as_posix(), path.read_bytes())
+                    for path in DEMO_FOLDER.rglob("*") if path.is_file()
+                )
             else:
-                with TemporaryDirectory() as directory:
-                    folder = Path(directory)
-                    documents = (
-                        zipped_documents(archive.getvalue()) if archive is not None
-                        else ((file.name, file.getvalue()) for file in files)
-                    )
-                    save_documents(documents, folder)
-                    build_index(folder)
+                documents = (
+                    zipped_documents(archive.getvalue()) if archive is not None
+                    else ((file.name, file.getvalue()) for file in files)
+                )
+            build_index(Workspace(documents))
     except ValueError as error:
         st.error(str(error))
     except Exception:
@@ -208,6 +215,18 @@ elif provider == "gemini":
 elif provider != "local":
     st.caption(f"{labels[provider]} receives your question and the retrieved passages.")
 
+source = None
+if workspace := st.session_state.get("workspace"):
+    with st.expander("Project files", expanded=True):
+        selected = st.selectbox("File", workspace.files(), key=f"file-{workspace.id}")
+        if selected:
+            file = workspace.file(selected)
+            st.caption("Markdown · Preview or ask about this file" if file.suffix.lower() == ".md"
+                       else "Text · Preview or ask about this file")
+            st.code(file.read_text(encoding="utf-8"), language=None, wrap_lines=True)
+            if st.checkbox("Ask about this file only", key=f"scope-{workspace.id}"):
+                source = selected
+
 for question, text, sources, hits in st.session_state.messages:
     with st.chat_message("user"):
         st.text(question)
@@ -225,7 +244,7 @@ if question and question.strip():
     with st.chat_message("assistant"):
         try:
             with st.spinner("Searching your documents…"):
-                text, sources, hits = answer_question(question, generator, provider=provider)
+                text, sources, hits = answer_question(question, generator, provider=provider, source=source)
         except (ResponseError, APIStatusError, requests.HTTPError) as error:
             if isinstance(error, (ResponseError, APIStatusError)):
                 status = error.status_code

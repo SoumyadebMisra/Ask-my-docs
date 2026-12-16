@@ -39,7 +39,7 @@ def index_folder(
                       metadatas=metadatas)
     return len(chunks)
 
-def search(question: str, collection: chromadb.Collection, model, *, k: int = 3)-> list[dict]:
+def search(question: str, collection: chromadb.Collection, model, *, k: int = 3, source: str | None = None) -> list[dict]:
     if k < 1:
         raise ValueError("k must be at least 1")
     question = question.strip()
@@ -55,6 +55,7 @@ def search(question: str, collection: chromadb.Collection, model, *, k: int = 3)
         query_embeddings=ques_em,
         include=["documents", "metadatas", "distances"],
         n_results=min(k, count),
+        where={"source": source} if source is not None else None,
     )
     compiled_chunks = [
         {
