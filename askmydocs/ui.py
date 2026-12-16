@@ -1,6 +1,7 @@
 from functools import partial
 import logging
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import uuid4
 from weakref import finalize
 
@@ -13,6 +14,7 @@ from ollama import ResponseError
 from openai import APIConnectionError, APIStatusError
 
 from askmydocs.answering import answer_from_hits, cited_answer
+from askmydocs.editing import ai_draft, check_draft, draft_edit
 from askmydocs.generation import (
     generate_answer,
     generate_gemini_answer,
@@ -22,7 +24,7 @@ from askmydocs.generation import (
 )
 from askmydocs.uploads import zipped_documents
 from askmydocs.workspace import Workspace
-from askmydocs.vector_store import create_collection, index_folder, search
+from askmydocs.vector_store import create_collection, index_folder, replace_source, search
 
 DEMO_FOLDER = Path(__file__).resolve().parent.parent / "company-doc"
 MODEL_ID = "sentence-transformers/all-MiniLM-L6-v2"
@@ -48,26 +50,101 @@ class DocumentIndex:
         self.close = finalize(self, client.delete_collection, name=name)
 
 
-def build_index(workspace: Workspace):
+def create_index(workspace: Workspace):
     index = DocumentIndex(chroma_client())
     try:
         count = index_folder(
             workspace.root, index.collection, embedding_model(),
             max_words=100, overlap_words=20, max_chunks=2_000,
         )
-        if not count:
-            raise ValueError("No readable Markdown or text was found in that folder.")
     except Exception:
         index.close()
+        raise
+    return index, count
+
+
+def build_index(workspace: Workspace):
+    try:
+        index, count = create_index(workspace)
+    except Exception:
         workspace.close()
         raise
     old_index = st.session_state.index
     old_workspace = st.session_state.get("workspace")
-    st.session_state.update(index=index, workspace=workspace, chunk_count=count, messages=[])
+    st.session_state.update(index=index, workspace=workspace, chunk_count=count,
+                            messages=[], draft=None, edit_version=0)
     if old_workspace is not None:
         old_workspace.close()
     if old_index is not None:
         old_index.close()
+
+
+def refresh_edited_source(workspace, draft):
+    old_index = st.session_state.index
+    if old_index is not None:
+        try:
+            st.session_state.chunk_count = replace_source(
+                old_index.collection, embedding_model(), draft.source, draft.replacement
+            )
+            return
+        except Exception:
+            old_index.close()
+            LOGGER.exception("Rebuilding index after an edit")
+            st.session_state.update(index=None, chunk_count=0)
+    st.session_state.index, st.session_state.chunk_count = create_index(workspace)
+
+
+def apply_draft(workspace, draft):
+    check_draft(workspace, draft)
+    workspace.replace(draft.source, draft.replacement)
+    st.session_state.update(draft=None, edit_version=st.session_state.edit_version + 1)
+    refresh_edited_source(workspace, draft)
+
+
+def render_editor(workspace, source, generator):
+    with st.expander("Edit file"):
+        mode = st.radio("Editing method", ("Manual", "AI"), horizontal=True)
+        original = workspace.file(source).read_bytes().decode("utf-8")
+        version = st.session_state.edit_version
+        field_key = f"{workspace.id}-{source}-{version}"
+        try:
+            if mode == "Manual":
+                with st.form(f"manual-{field_key}"):
+                    replacement = st.text_area("File contents", value=original, key=f"text-{field_key}")
+                    if st.form_submit_button("Review change"):
+                        st.session_state.draft = draft_edit(workspace, source, replacement)
+            elif generator is not None:
+                with st.form(f"ai-{field_key}"):
+                    instruction = st.text_area("Describe the change", max_chars=1_000)
+                    if st.form_submit_button("Propose edit"):
+                        st.session_state.draft = ai_draft(workspace, source, instruction, generator)
+            else:
+                st.caption("AI edits require an enabled model. Manual edits are available.")
+
+            draft = st.session_state.get("draft")
+            if draft and draft.workspace_id == workspace.id and draft.source == source:
+                if draft.original == draft.replacement:
+                    st.info("There are no changes to apply.")
+                else:
+                    st.code(draft.diff(), language="diff")
+                    if st.button("Apply change"):
+                        apply_draft(workspace, draft)
+                        st.rerun()
+                if st.button("Discard draft"):
+                    st.session_state.draft = None
+                    st.rerun()
+        except ValueError as error:
+            st.error(str(error))
+        except Exception:
+            LOGGER.exception("Edit operation failed")
+            st.error("Could not finish the edit operation. Rebuild the index if needed.")
+
+
+def local_edit_enabled() -> bool:
+    return (
+        setting("ASK_DOCS_DEV_EDIT") == "true"
+        and urlsplit(st.context.url or "").hostname in ("localhost", "127.0.0.1", "::1")
+    )
 
 
 def answer_question(question: str, generator, *, provider: str, source: str | None = None):
@@ -165,11 +242,12 @@ def run():
 
         index_clicked = st.button("Index documents", type="primary", disabled=not (archive or files))
         demo_clicked = st.button("Try sample documents")
-        if st.session_state.index is not None and st.button("Clear documents"):
-            st.session_state.index.close()
+        if st.session_state.get("workspace") and st.button("Clear documents"):
+            if st.session_state.index is not None:
+                st.session_state.index.close()
             st.session_state.workspace.close()
             st.session_state.update(
-                index=None, workspace=None, chunk_count=0, messages=[], upload_version=version + 1
+                index=None, workspace=None, chunk_count=0, messages=[], draft=None, upload_version=version + 1
             )
             st.rerun()
 
@@ -227,6 +305,16 @@ def run():
                 st.code(file.read_text(encoding="utf-8"), language=None, wrap_lines=True)
                 if st.checkbox("Ask about this file only", key=f"scope-{workspace.id}"):
                     source = selected
+        if selected and local_edit_enabled():
+            render_editor(workspace, selected, generator if provider == "local" else None)
+            st.download_button("Download project ZIP", workspace.archive(), "project.zip")
+        if st.session_state.index is None and st.button("Rebuild index"):
+            try:
+                st.session_state.index, st.session_state.chunk_count = create_index(workspace)
+                st.rerun()
+            except Exception:
+                LOGGER.exception("Project index rebuild failed")
+                st.error("Could not rebuild the index. Try again.")
 
     for question, text, sources, hits in st.session_state.messages:
         with st.chat_message("user"):
