@@ -13,6 +13,7 @@ from askmydocs.uploads import document_path, save_documents
 class Workspace:
     def __init__(self, documents):
         self.id = uuid4().hex
+        self.project = None
         self._directory = TemporaryDirectory(prefix="ask-docs-")
         self.root = Path(self._directory.name)
         try:

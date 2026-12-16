@@ -46,8 +46,8 @@ def save_documents(files, destination: Path) -> int:
     return len(written)
 
 
-def zipped_documents(data: bytes):
-    if len(data) > MAX_BYTES:
+def zipped_documents(data: bytes, *, max_archive_bytes: int = MAX_BYTES):
+    if len(data) > max_archive_bytes:
         raise ValueError("The ZIP must be 2 MB or smaller.")
     try:
         with ZipFile(BytesIO(data)) as archive:

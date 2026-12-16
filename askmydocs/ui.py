@@ -13,8 +13,9 @@ from httpx import TransportError
 from ollama import ResponseError
 from openai import APIConnectionError, APIStatusError
 
-from askmydocs.auth import Actor, account, configured
+from askmydocs.auth import Actor, account, configured, require_member
 from askmydocs.answering import answer_from_hits, cited_answer
+from askmydocs.chunking import chunk_text
 from askmydocs.editing import ai_draft, check_draft, draft_edit
 from askmydocs.generation import (
     generate_answer,
@@ -23,6 +24,7 @@ from askmydocs.generation import (
     model_choices,
     setting,
 )
+from askmydocs.projects import MAX_SNAPSHOT_BYTES, configured_store
 from askmydocs.uploads import zipped_documents
 from askmydocs.workspace import Workspace
 from askmydocs.vector_store import create_collection, index_folder, replace_source, search
@@ -64,9 +66,15 @@ def create_index(workspace: Workspace):
     return index, count
 
 
-def build_index(workspace: Workspace):
+def build_index(workspace: Workspace, persist=None):
     try:
         index, count = create_index(workspace)
+        if persist is not None:
+            try:
+                workspace.project = persist(workspace)
+            except Exception:
+                index.close()
+                raise
     except Exception:
         workspace.close()
         raise
@@ -95,14 +103,33 @@ def refresh_edited_source(workspace, draft):
     st.session_state.index, st.session_state.chunk_count = create_index(workspace)
 
 
-def apply_draft(workspace, draft):
+def apply_draft(workspace, draft, actor, store):
     check_draft(workspace, draft)
-    workspace.replace(draft.source, draft.replacement)
+    index = st.session_state.index
+    if index is None:
+        raise ValueError("Rebuild the project index before applying a change.")
+    old_ids = index.collection.get(where={"source": draft.source}, include=[])["ids"]
+    if index.collection.count() - len(old_ids) + len(chunk_text(draft.replacement, 100, 20)) > 2_000:
+        raise ValueError("This edit would exceed the 2,000 passage limit.")
+    if project := workspace.project:
+        require_member(actor)
+        if store is None:
+            raise ValueError("Saved project storage is unavailable.")
+        snapshot = workspace.archive(replacement=(draft.source, draft.replacement))
+        updated = store.save(actor, project.id, project.revision, snapshot)
+        try:
+            workspace.replace(draft.source, draft.replacement)
+        except OSError:
+            clear_workspace()
+            raise ValueError("The edit was saved. Reopen the project to continue.") from None
+        workspace.project = updated
+    else:
+        workspace.replace(draft.source, draft.replacement)
     st.session_state.update(draft=None, edit_version=st.session_state.edit_version + 1)
     refresh_edited_source(workspace, draft)
 
 
-def render_editor(workspace, source, generator):
+def render_editor(workspace, source, generator, actor, store):
     with st.expander("Edit file"):
         mode = st.radio("Editing method", ("Manual", "AI"), horizontal=True)
         original = workspace.file(source).read_bytes().decode("utf-8")
@@ -129,7 +156,7 @@ def render_editor(workspace, source, generator):
                 else:
                     st.code(draft.diff(), language="diff")
                     if st.button("Apply change"):
-                        apply_draft(workspace, draft)
+                        apply_draft(workspace, draft, actor, store)
                         st.rerun()
                 if st.button("Discard draft"):
                     st.session_state.draft = None
@@ -240,6 +267,23 @@ def run():
 
     actor = session_actor()
     render_auth(actor)
+    try:
+        store = configured_store() if actor.member else None
+    except ValueError:
+        store = None
+        st.error("Saved projects are unavailable. Check the storage configuration.")
+    current = st.session_state.workspace
+    if current is not None and current.project is not None:
+        try:
+            if store is None:
+                raise PermissionError()
+            latest = store.get(actor, current.project.id)
+            if latest.revision != current.project.revision:
+                clear_workspace()
+                st.info("This project changed in another session. Open it again.")
+        except (PermissionError, ValueError, requests.RequestException):
+            clear_workspace()
+            st.warning("The saved project could not be verified. Open it again when available.")
 
     api_keys = {
         "openai": setting("OPENAI_API_KEY").strip(),
@@ -272,6 +316,25 @@ def run():
                 help="Applies to the next question. Your documents stay indexed.",
             )
         st.header("Documents")
+        project_name = ""
+        project_to_open = None
+        if store is not None:
+            try:
+                saved_projects = {project.id: project for project in store.list(actor)}
+            except requests.RequestException:
+                saved_projects = {}
+                st.warning("Saved projects are unavailable right now.")
+            if saved_projects:
+                saved_id = st.selectbox(
+                    "Saved projects", list(saved_projects),
+                    format_func=lambda value: (
+                        f"{saved_projects[value].name} · expires "
+                        f"{saved_projects[value].expires_at[:10]}"
+                    ),
+                )
+                if st.button("Open saved project"):
+                    project_to_open = saved_id
+            project_name = st.text_input("Name for new saved project", max_chars=100)
         upload_type = st.radio("Upload type", ["Folder", "ZIP file"], horizontal=True)
         version = st.session_state.upload_version
         if upload_type == "Folder":
@@ -299,6 +362,19 @@ def run():
         else:
             generator = partial(generate_answer, model=answer_model, cloud=provider == "cloud", api_key=api_key)
 
+    if project_to_open:
+        try:
+            with st.spinner("Opening saved project…"):
+                project, contents = store.open(actor, project_to_open)
+                workspace = Workspace(zipped_documents(contents, max_archive_bytes=MAX_SNAPSHOT_BYTES))
+                workspace.project = project
+                build_index(workspace)
+        except ValueError as error:
+            st.error(str(error))
+        except Exception:
+            LOGGER.exception("Could not open saved project")
+            st.error("Could not open the saved project. Try again.")
+
     if index_clicked or demo_clicked:
         try:
             with st.spinner("Indexing documents…"):
@@ -312,7 +388,12 @@ def run():
                         zipped_documents(archive.getvalue()) if archive is not None
                         else ((file.name, file.getvalue()) for file in files)
                     )
-                build_index(Workspace(documents))
+                if store is not None and not demo_clicked:
+                    if not project_name.strip():
+                        raise ValueError("Enter a name for the saved project.")
+                    build_index(Workspace(documents), lambda ws: store.create(actor, project_name, ws.archive()))
+                else:
+                    build_index(Workspace(documents))
         except ValueError as error:
             st.error(str(error))
         except Exception:
@@ -335,6 +416,8 @@ def run():
 
     source = None
     if workspace := st.session_state.get("workspace"):
+        if workspace.project:
+            st.caption(f"{workspace.project.name} · Expires {workspace.project.expires_at[:10]} UTC")
         with st.expander("Project files", expanded=True):
             selected = st.selectbox("File", workspace.files(), key=f"file-{workspace.id}")
             if selected:
@@ -345,7 +428,7 @@ def run():
                 if st.checkbox("Ask about this file only", key=f"scope-{workspace.id}"):
                     source = selected
         if selected and local_edit_enabled():
-            render_editor(workspace, selected, generator if provider == "local" else None)
+            render_editor(workspace, selected, generator if provider == "local" else None, actor, store)
             st.download_button("Download project ZIP", workspace.archive(), "project.zip")
         if st.session_state.index is None and st.button("Rebuild index"):
             try:
