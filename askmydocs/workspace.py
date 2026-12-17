@@ -7,17 +7,19 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from askmydocs.uploads import document_path, save_documents
+from askmydocs.uploads import MAX_BYTES, document_path, save_documents
 
 
 class Workspace:
-    def __init__(self, documents):
+    def __init__(self, documents, *, max_bytes: int = MAX_BYTES):
         self.id = uuid4().hex
         self.project = None
+        self.viewed_version: int | None = None
+        self.max_bytes = max_bytes
         self._directory = TemporaryDirectory(prefix="ask-docs-")
         self.root = Path(self._directory.name)
         try:
-            if not save_documents(documents, self.root):
+            if not save_documents(documents, self.root, max_bytes=max_bytes):
                 raise ValueError("No Markdown or text files were found in that folder.")
         except Exception:
             self.close()

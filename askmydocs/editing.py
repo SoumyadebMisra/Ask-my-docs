@@ -4,7 +4,7 @@ import json
 from dataclasses import dataclass
 from difflib import unified_diff
 
-from askmydocs.uploads import MAX_BYTES
+from askmydocs.uploads import size_label
 
 
 @dataclass(frozen=True)
@@ -43,8 +43,8 @@ def draft_edit(workspace, source: str, replacement: str) -> EditDraft:
     path = workspace.file(source)
     original = path.read_bytes().decode("utf-8")
     size = sum(workspace.file(name).stat().st_size for name in workspace.files())
-    if size - path.stat().st_size + len(replacement.encode("utf-8")) > MAX_BYTES:
-        raise ValueError("The edit would exceed the 2 MB project limit.")
+    if size - path.stat().st_size + len(replacement.encode("utf-8")) > workspace.max_bytes:
+        raise ValueError(f"The edit would exceed the {size_label(workspace.max_bytes)} project limit.")
     return EditDraft(workspace.id, source, original, replacement)
 
 

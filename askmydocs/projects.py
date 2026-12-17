@@ -28,6 +28,14 @@ class Project:
         return cls(**{name: row[name] for name in cls.__dataclass_fields__})
 
 
+@dataclass(frozen=True)
+class ProjectVersion:
+    version: int
+    published_at: str
+    size_bytes: int
+    object_path: str
+
+
 class ProjectStore:
     def __init__(self, url: str, key: str):
         base = urlsplit(url)
@@ -48,10 +56,20 @@ class ProjectStore:
                 message = response.json().get("message")
             except (ValueError, AttributeError):
                 message = None
+            finally:
+                response.close()
             if message == "project_limit":
                 raise ValueError("You already have five saved projects.")
             if message == "project_conflict":
                 raise ValueError("This project changed or expired. Reopen it before saving.")
+            if message == "version_limit":
+                raise ValueError("This project has reached its 10-version limit. Remove an older version before saving.")
+            if message == "storage_limit":
+                raise ValueError("This account has reached its 32 MiB snapshot limit. Remove an older version and wait for storage cleanup.")
+            if message == "version_unavailable":
+                raise ValueError("That version is unavailable or is the current version.")
+            if message == "snapshot_size":
+                raise ValueError("The project ZIP is too large to save.")
             response.raise_for_status()
         return response
 
@@ -81,19 +99,60 @@ class ProjectStore:
             raise ValueError("This project is unavailable or has expired.")
         return projects[0]
 
-    def open(self, actor: Actor, project_id: str) -> tuple[Project, bytes]:
+    def _versions(self, project: Project, version: int | None = None) -> list[ProjectVersion]:
+        params = {
+            "project_id": f"eq.{project.id}",
+            "retire_at": "gt.now",
+            "version": f"eq.{version}" if version is not None else "not.is.null",
+            "order": "version.desc",
+            "select": "version,published_at,size_bytes,object_path",
+        }
+        rows = self._request("GET", "/rest/v1/workspace_blobs", params=params).json()
+        return [ProjectVersion(**row) for row in rows]
+
+    def versions(self, actor: Actor, project_id: str) -> list[ProjectVersion]:
+        return self._versions(self.get(actor, project_id))
+
+    def _get_version(self, project: Project, version: int) -> ProjectVersion:
+        versions = self._versions(project, version)
+        if not versions:
+            raise ValueError("That project version is unavailable or has expired.")
+        return versions[0]
+
+    def current_for_view(self, actor: Actor, project_id: str, version: int | None) -> Project:
         project = self.get(actor, project_id)
-        path = f"/storage/v1/object/authenticated/{BUCKET}/{project.object_path}"
-        data = self._request("GET", path).content
-        if len(data) > MAX_SNAPSHOT_BYTES:
-            raise ValueError("The saved project exceeds the workspace size limit.")
-        return project, data
+        if version is not None:
+            self._get_version(project, version)
+        return project
+
+    def _download(self, object_path: str) -> bytes:
+        path = f"/storage/v1/object/authenticated/{BUCKET}/{object_path}"
+        # Bound downloads before accumulating the ZIP in memory.
+        with self._request("GET", path, stream=True) as response:
+            data = bytearray()
+            for chunk in response.iter_content(chunk_size=64 * 1024):
+                if len(data) + len(chunk) > MAX_SNAPSHOT_BYTES:
+                    raise ValueError("The saved project exceeds the workspace size limit.")
+                data.extend(chunk)
+        return bytes(data)
+
+    def open(
+        self, actor: Actor, project_id: str, *, version: int | None = None,
+    ) -> tuple[Project, bytes]:
+        project = self.get(actor, project_id)
+        path = project.object_path if version is None else self._get_version(project, version).object_path
+        return project, self._download(path)
+
+    def remove_version(self, actor: Actor, project_id: str, version: int) -> None:
+        self._rpc("retire_workspace_version", {
+            "p_owner": require_member(actor), "p_project": project_id, "p_version": version,
+        })
 
     def save(self, actor: Actor, project_id: str, revision: int, data: bytes) -> Project:
         if len(data) > MAX_SNAPSHOT_BYTES:
             raise ValueError("The project ZIP is too large to save.")
         args = {"p_owner": require_member(actor), "p_project": project_id, "p_revision": revision}
-        path = self._rpc("stage_workspace_blob", args)
+        path = self._rpc("stage_workspace_blob", {**args, "p_size": len(data)})
         self._request("POST", f"/storage/v1/object/{BUCKET}/{path}", data=data,
                       extra_headers={"Content-Type": "application/zip"})
         row = self._rpc("publish_workspace_blob", {**args, "p_path": path})

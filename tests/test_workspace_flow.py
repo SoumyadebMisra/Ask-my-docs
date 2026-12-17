@@ -78,3 +78,65 @@ class WorkspaceFlowTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertIn("Rate limit reached", app.warning[0].value)
         search.assert_not_called()
+
+    def test_saved_project_history_is_read_only_and_restore_adds_a_revision(self):
+        from dataclasses import replace
+        from unittest.mock import Mock
+
+        from askmydocs.projects import Project, ProjectVersion
+
+        project = Project("fixture-project", "Notes", "2099-12-31", 0, "unused")
+        snapshots = {}
+
+        def create(actor, name, data):
+            self.assertTrue(actor.member)
+            return save(actor, project.id, 0, data)
+
+        def save(actor, project_id, revision, data):
+            nonlocal project
+            self.assertTrue(actor.member)
+            self.assertEqual(project_id, project.id)
+            self.assertEqual(revision, project.revision)
+            project = replace(project, revision=revision + 1)
+            snapshots[project.revision] = data
+            return project
+
+        store = Mock()
+        store.take_rate.return_value = 0
+        store.list_owned.side_effect = lambda _: [project] if snapshots else []
+        store.current_for_view.side_effect = lambda actor, project_id, version: project
+        store.create.side_effect = create
+        store.save.side_effect = save
+        store.open.side_effect = lambda actor, project_id, version=None: (
+            project, snapshots[version or project.revision]
+        )
+        store.versions.side_effect = lambda *_: [
+            ProjectVersion(version, "2026-12-17", len(snapshots[version]), "unused")
+            for version in sorted(snapshots, reverse=True)
+        ]
+
+        with (
+            patch("askmydocs.ui.session_actor", return_value=Actor("history-member", member=True)),
+            patch("askmydocs.ui.configured_store", return_value=store),
+        ):
+            app = AppTest.from_file(self.app_path, default_timeout=45).run()
+            app.text_input[0].set_value("Notes")
+            app.file_uploader[0].upload("notes.txt", b"Version one", "text/plain").run()
+            button(app, "Index documents").click().run()
+            self.assertFalse(app.exception)
+            next(widget for widget in app.text_area if widget.label == "File contents").set_value("Version two")
+            button(app, "Review change").click().run()
+            button(app, "Apply change").click().run()
+            self.assertEqual(project.revision, 2)
+            next(widget for widget in app.selectbox if widget.label == "Project version").set_value(1).run()
+            button(app, "Open version").click().run()
+            self.assertFalse(app.exception)
+            self.assertEqual(app.session_state.workspace.viewed_version, 1)
+            self.assertNotIn("Edit file", [item.label for item in app.expander])
+            self.assertEqual(app.session_state.workspace.file("notes.txt").read_text(), "Version one")
+            button(app, "Restore as new version").click().run()
+            self.assertFalse(app.exception)
+            self.assertEqual(project.revision, 3)
+            self.assertEqual(snapshots[3], snapshots[1])
+            self.assertIn(2, snapshots)
+            self.assertIsNone(app.session_state.workspace.viewed_version)

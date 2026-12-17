@@ -26,7 +26,7 @@ from askmydocs.generation import (
 )
 from askmydocs.limits import LimitReached, consume
 from askmydocs.projects import MAX_SNAPSHOT_BYTES, configured_store
-from askmydocs.uploads import zipped_documents
+from askmydocs.uploads import check_upload_size, size_label, upload_budget, zipped_documents
 from askmydocs.workspace import Workspace
 from askmydocs.vector_store import create_collection, index_folder, replace_source, search
 
@@ -106,6 +106,8 @@ def refresh_edited_source(workspace, draft):
 
 def apply_draft(workspace, draft, actor, store):
     require_member(actor)
+    if workspace.viewed_version is not None:
+        raise ValueError("Open the current version before editing.")
     check_draft(workspace, draft)
     index = st.session_state.index
     if index is None:
@@ -187,6 +189,64 @@ def editor_generator(provider: str, generator):
 def project_download(workspace, actor):
     require_member(actor)
     return workspace.archive()
+
+
+def reopen_project(store, actor, project_id, *, version=None):
+    project, contents = store.open(actor, project_id, version=version)
+    workspace = Workspace(zipped_documents(contents, max_archive_bytes=MAX_SNAPSHOT_BYTES))
+    workspace.project = project
+    if version is not None and version != project.revision:
+        workspace.viewed_version = version
+    build_index(workspace)
+
+
+def render_version_history(workspace, actor, store, rate_store):
+    require_member(actor)
+    project = workspace.project
+    with st.expander("Version history"):
+        st.caption("Open an older version to browse, ask questions, or download it. Restoring creates a new version.")
+        try:
+            versions = {entry.version: entry for entry in store.versions(actor, project.id)}
+            if not versions:
+                st.info("There are no available snapshots.")
+                return
+            shown = workspace.viewed_version or project.revision
+            selected = st.selectbox(
+                "Project version", list(versions),
+                index=list(versions).index(shown) if shown in versions else 0,
+                key=f"version-{workspace.id}-{project.revision}",
+                format_func=lambda value: (
+                    f"Version {value}{' · current' if value == project.revision else ''}"
+                    f" · {versions[value].published_at[:10]} · {size_label(versions[value].size_bytes)}"
+                ),
+            )
+            if st.button("Open version", disabled=selected == shown):
+                consume(actor, "index", rate_store)
+                reopen_project(store, actor, project.id, version=selected)
+                st.rerun()
+            if selected == project.revision:
+                return
+            if st.button("Restore as new version"):
+                consume(actor, "index", rate_store)
+                _, contents = store.open(actor, project.id, version=selected)
+                restored = Workspace(zipped_documents(contents, max_archive_bytes=MAX_SNAPSHOT_BYTES))
+                build_index(restored, lambda _: store.save(actor, project.id, project.revision, contents))
+                st.rerun()
+            with st.form(f"remove-version-{project.id}-{selected}"):
+                confirmed = st.checkbox(f"Permanently remove version {selected}")
+                if st.form_submit_button("Remove version"):
+                    if not confirmed:
+                        st.error("Confirm removal before continuing.")
+                        return
+                    store.remove_version(actor, project.id, selected)
+                    if selected == workspace.viewed_version:
+                        clear_workspace()
+                    st.rerun()
+        except (ValueError, PermissionError, LimitReached) as error:
+            st.error(str(error))
+        except requests.RequestException:
+            LOGGER.warning("Project version request failed")
+            st.error("Version history is unavailable right now. Try again.")
 
 
 def answer_question(question: str, generator, *, provider: str, source: str | None = None):
@@ -294,13 +354,16 @@ def run():
         st.error("Projects are unavailable. Check the storage configuration.")
         st.stop()
     store = rate_store if actor.member else None
+    upload_limit = upload_budget(member=actor.member)
     current = st.session_state.workspace
     if current is not None and current.project is not None:
         try:
             if store is None:
                 raise PermissionError()
-            latest = store.get(actor, current.project.id)
-            if latest.revision != current.project.revision:
+            latest = store.current_for_view(actor, current.project.id, current.viewed_version)
+            if current.viewed_version is not None:
+                current.project = latest
+            elif latest.revision != current.project.revision:
                 clear_workspace()
                 st.info("This project changed in another session. Open it again.")
         except (PermissionError, ValueError, requests.RequestException):
@@ -357,16 +420,20 @@ def run():
                 if st.button("Open saved project"):
                     project_to_open = saved_id
             project_name = st.text_input("Name for new saved project", max_chars=100)
+        st.caption(f"{size_label(upload_limit)} per project for this account tier.")
         upload_type = st.radio("Upload type", ["Folder", "ZIP file"], horizontal=True)
         version = st.session_state.upload_version
+        widget_limit = 2 if actor.member else 1
         if upload_type == "Folder":
             files = st.file_uploader(
                 "Choose a folder", type=["md", "txt"], accept_multiple_files="directory",
-                key=f"folder-{version}",
+                key=f"folder-{version}", max_upload_size=widget_limit,
             )
             archive = None
         else:
-            archive = st.file_uploader("Choose a ZIP archive", type=["zip"], key=f"zip-{version}")
+            archive = st.file_uploader(
+                "Choose a ZIP archive", type=["zip"], key=f"zip-{version}", max_upload_size=widget_limit,
+            )
             files = []
 
         index_clicked = st.button("Index documents", type="primary", disabled=not (archive or files))
@@ -388,10 +455,7 @@ def run():
         try:
             with st.spinner("Opening saved project…"):
                 consume(actor, "index", rate_store)
-                project, contents = store.open(actor, project_to_open)
-                workspace = Workspace(zipped_documents(contents, max_archive_bytes=MAX_SNAPSHOT_BYTES))
-                workspace.project = project
-                build_index(workspace)
+                reopen_project(store, actor, project_to_open)
         except (ValueError, LimitReached) as error:
             st.error(str(error))
         except Exception:
@@ -407,17 +471,21 @@ def run():
                         (path.relative_to(DEMO_FOLDER).as_posix(), path.read_bytes())
                         for path in DEMO_FOLDER.rglob("*") if path.is_file()
                     )
-                else:
-                    documents = (
-                        zipped_documents(archive.getvalue()) if archive is not None
-                        else ((file.name, file.getvalue()) for file in files)
+                elif archive is not None:
+                    check_upload_size(archive.size, upload_limit)
+                    documents = zipped_documents(
+                        archive.getvalue(), max_archive_bytes=upload_limit, max_bytes=upload_limit
                     )
+                else:
+                    check_upload_size(sum(file.size for file in files), upload_limit)
+                    documents = ((file.name, file.getvalue()) for file in files)
                 if store is not None and not demo_clicked:
                     if not project_name.strip():
                         raise ValueError("Enter a name for the saved project.")
-                    build_index(Workspace(documents), lambda ws: store.create(actor, project_name, ws.archive()))
+                    build_index(Workspace(documents, max_bytes=upload_limit),
+                                lambda ws: store.create(actor, project_name, ws.archive()))
                 else:
-                    build_index(Workspace(documents))
+                    build_index(Workspace(documents, max_bytes=upload_limit))
         except (ValueError, LimitReached) as error:
             st.error(str(error))
         except Exception:
@@ -440,8 +508,13 @@ def run():
 
     source = None
     if workspace := st.session_state.get("workspace"):
+        shown_version = None
         if workspace.project:
-            st.caption(f"{workspace.project.name} · Expires {workspace.project.expires_at[:10]} UTC")
+            shown_version = workspace.viewed_version or workspace.project.revision
+            st.caption(f"{workspace.project.name} · Version {shown_version} · "
+                       f"Expires {workspace.project.expires_at[:10]} UTC")
+            if actor.member and store is not None:
+                render_version_history(workspace, actor, store, rate_store)
         with st.expander("Project files", expanded=True):
             selected = st.selectbox("File", workspace.files(), key=f"file-{workspace.id}")
             if selected:
@@ -452,8 +525,12 @@ def run():
                 if st.checkbox("Ask about this file only", key=f"scope-{workspace.id}"):
                     source = selected
         if selected and actor.member:
-            render_editor(workspace, selected, editor_generator(provider, generator), actor, store, rate_store)
-            st.download_button("Download project ZIP", project_download(workspace, actor), "project.zip")
+            if workspace.viewed_version is None:
+                render_editor(workspace, selected, editor_generator(provider, generator), actor, store, rate_store)
+            else:
+                st.info("This is a read-only historical version.")
+            filename = f"project-v{shown_version}.zip" if shown_version else "project.zip"
+            st.download_button("Download project ZIP", project_download(workspace, actor), filename)
         if st.session_state.index is None and st.button("Rebuild index"):
             try:
                 consume(actor, "index", rate_store)

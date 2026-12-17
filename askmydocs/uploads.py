@@ -9,6 +9,22 @@ from askmydocs.ingestion import SUPPORTED_EXTENSIONS
 
 MAX_FILES = 100
 MAX_BYTES = 2 * 1024 * 1024
+GUEST_MAX_BYTES = 512 * 1024
+
+
+def size_label(size: int) -> str:
+    if size % (1024 * 1024) == 0 and size:
+        return f"{size // (1024 * 1024)} MiB"
+    return f"{size / 1024:g} KiB"
+
+
+def upload_budget(*, member: bool) -> int:
+    return MAX_BYTES if member else GUEST_MAX_BYTES
+
+
+def check_upload_size(size: int, max_bytes: int) -> None:
+    if size > max_bytes:
+        raise ValueError(f"This project exceeds the {size_label(max_bytes)} upload limit.")
 
 
 def document_path(name: str) -> PurePosixPath | None:
@@ -22,7 +38,7 @@ def document_path(name: str) -> PurePosixPath | None:
     return path
 
 
-def save_documents(files, destination: Path) -> int:
+def save_documents(files, destination: Path, *, max_bytes: int = MAX_BYTES) -> int:
     """Write validated (relative filename, bytes) pairs into destination."""
     written = set()
     total_bytes = 0
@@ -33,8 +49,9 @@ def save_documents(files, destination: Path) -> int:
         if path in written:
             raise ValueError(f"The upload has duplicate paths: {path}")
         total_bytes += len(content)
-        if len(written) >= MAX_FILES or total_bytes > MAX_BYTES:
-            raise ValueError("Upload up to 100 text files with 2 MB of text in total.")
+        check_upload_size(total_bytes, max_bytes)
+        if len(written) >= MAX_FILES:
+            raise ValueError(f"Upload up to {MAX_FILES} text files per project.")
         try:
             text = content.decode("utf-8-sig")
         except UnicodeDecodeError as error:
@@ -46,9 +63,11 @@ def save_documents(files, destination: Path) -> int:
     return len(written)
 
 
-def zipped_documents(data: bytes, *, max_archive_bytes: int = MAX_BYTES):
-    if len(data) > max_archive_bytes:
-        raise ValueError("The ZIP must be 2 MB or smaller.")
+def zipped_documents(
+    data: bytes, *, max_archive_bytes: int = MAX_BYTES, max_bytes: int = MAX_BYTES,
+):
+    check_upload_size(len(data), max_archive_bytes)
+    remaining = max_bytes
     try:
         with ZipFile(BytesIO(data)) as archive:
             for member in archive.infolist():
@@ -56,7 +75,11 @@ def zipped_documents(data: bytes, *, max_archive_bytes: int = MAX_BYTES):
                     continue
                 if S_ISLNK(member.external_attr >> 16):
                     raise ValueError("The ZIP contains a symbolic link.")
+                check_upload_size(max_bytes - remaining + member.file_size, max_bytes)
                 with archive.open(member) as file:
-                    yield member.filename, file.read(MAX_BYTES + 1)
+                    content = file.read(remaining + 1)
+                check_upload_size(max_bytes - remaining + len(content), max_bytes)
+                remaining -= len(content)
+                yield member.filename, content
     except (BadZipFile, RuntimeError, NotImplementedError) as error:
         raise ValueError("Upload a readable, unencrypted ZIP file.") from error
