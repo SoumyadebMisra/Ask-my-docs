@@ -1,6 +1,7 @@
 import chromadb
 from pathlib import Path
-from ingestion import load_chunks
+from askmydocs.chunking import chunk_text
+from askmydocs.ingestion import load_chunks
 
 def create_collection(client, name: str) -> chromadb.Collection:
     return client.get_or_create_collection(
@@ -39,7 +40,27 @@ def index_folder(
                       metadatas=metadatas)
     return len(chunks)
 
-def search(question: str, collection: chromadb.Collection, model, *, k: int = 3)-> list[dict]:
+def replace_source(collection, model, source: str, text: str) -> int:
+    """Upsert the revised source and remove any former trailing chunks."""
+    old_ids = collection.get(where={"source": source}, include=[])["ids"]
+    documents = chunk_text(text, 100, 20)
+    if collection.count() - len(old_ids) + len(documents) > 2_000:
+        raise ValueError("This edit would exceed the 2,000 passage limit.")
+    ids = [f"{source}#{index}" for index in range(len(documents))]
+    if documents:
+        collection.upsert(
+            ids=ids,
+            documents=documents,
+            embeddings=model.encode(documents),
+            metadatas=[{"source": source, "chunk_index": i} for i in range(len(documents))],
+        )
+    stale = set(old_ids).difference(ids)
+    if stale:
+        collection.delete(ids=sorted(stale))
+    return collection.count()
+
+
+def search(question: str, collection: chromadb.Collection, model, *, k: int = 3, source: str | None = None) -> list[dict]:
     if k < 1:
         raise ValueError("k must be at least 1")
     question = question.strip()
@@ -55,6 +76,7 @@ def search(question: str, collection: chromadb.Collection, model, *, k: int = 3)
         query_embeddings=ques_em,
         include=["documents", "metadatas", "distances"],
         n_results=min(k, count),
+        where={"source": source} if source is not None else None,
     )
     compiled_chunks = [
         {

@@ -3,7 +3,7 @@ import unittest
 
 class BuildPromptTests(unittest.TestCase):
     def test_includes_the_question_and_numbered_passages(self):
-        from answering import build_prompt
+        from askmydocs.answering import build_prompt
 
         question = "How long do I have to send back an overseas order?"
         context = (
@@ -17,7 +17,7 @@ class BuildPromptTests(unittest.TestCase):
         self.assertIn(f"Passages:\n{context}", prompt)
 
     def test_includes_the_fallback_sentence(self):
-        from answering import build_prompt
+        from askmydocs.answering import build_prompt
 
         prompt = build_prompt(
             "Do you offer free gift wrapping?",
@@ -31,7 +31,7 @@ class AnswerFromHitsTests(unittest.TestCase):
     def test_sends_the_prompt_and_returns_the_answer_with_its_lookup(self):
         from unittest.mock import Mock
 
-        from answering import answer_from_hits, build_context, build_prompt
+        from askmydocs.answering import answer_from_hits, build_context, build_prompt
 
         question = "How long do I have to send back an overseas order?"
         hits = [{
@@ -53,7 +53,7 @@ class AnswerFromHitsTests(unittest.TestCase):
     def test_returns_the_fallback_without_calling_the_model_when_no_hits(self):
         from unittest.mock import Mock
 
-        from answering import answer_from_hits
+        from askmydocs.answering import answer_from_hits
 
         generate = Mock()
 
@@ -65,14 +65,14 @@ class AnswerFromHitsTests(unittest.TestCase):
 
 class CitedAnswerTests(unittest.TestCase):
     def test_returns_only_the_cited_source(self):
-        from answering import cited_answer
+        from askmydocs.answering import cited_answer
 
         returns = {"source": "returns.md", "chunk_index": 0}
         lookup = {1: returns, 2: {"source": "shipping.txt", "chunk_index": 0}}
         self.assertEqual(cited_answer("30 days [1].", lookup), ("30 days [1].", {1: returns}))
 
     def test_uses_fallback_for_a_missing_or_invalid_citation(self):
-        from answering import FALLBACK, cited_answer
+        from askmydocs.answering import FALLBACK, cited_answer
 
         for answer in ("No gift wrapping.", "30 days [99].", f"Gift wrapping?\n{FALLBACK}"):
             with self.subTest(answer=answer):

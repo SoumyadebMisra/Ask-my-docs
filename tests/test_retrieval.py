@@ -1,6 +1,6 @@
 import unittest
 
-from retrieval import cosine_similarity, rank_chunks
+from askmydocs.retrieval import cosine_similarity, rank_chunks
 
 
 class CosineSimilarityTests(unittest.TestCase):

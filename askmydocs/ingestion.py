@@ -1,5 +1,5 @@
 from pathlib import Path
-from chunking import chunk_text
+from askmydocs.chunking import chunk_text
 
 SUPPORTED_EXTENSIONS = ['.md','.txt']
 
