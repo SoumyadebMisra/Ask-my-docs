@@ -6,8 +6,17 @@ maxUploadSize = 2
 gatherUsageStats = false
 
 [theme]
+font = "sans serif"
+
+[theme.light]
 primaryColor = "#087b64"
 backgroundColor = "#fafaf6"
 secondaryBackgroundColor = "#eff1eb"
 textColor = "#1d3028"
-font = "sans serif"
+
+[theme.dark]
+primaryColor = "#008466"
+backgroundColor = "#111c18"
+secondaryBackgroundColor = "#1c2b25"
+textColor = "#e1eee7"
+linkColor = "#6ce4c0"
