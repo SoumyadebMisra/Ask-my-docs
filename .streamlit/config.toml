@@ -15,7 +15,8 @@ secondaryBackgroundColor = "#eff1eb"
 textColor = "#1d3028"
 
 [theme.dark]
-primaryColor = "#6ce4c0"
+primaryColor = "#008466"
 backgroundColor = "#111c18"
 secondaryBackgroundColor = "#1c2b25"
 textColor = "#e1eee7"
+linkColor = "#6ce4c0"
