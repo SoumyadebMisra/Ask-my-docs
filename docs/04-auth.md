@@ -30,6 +30,6 @@ For the hosted demo, set `redirect_uri = "https://just-ask-me.streamlit.app/oaut
 
 Project authorization uses the verified issuer and subject and checks the identity expiry. The app releases the active workspace on sign-in, sign-out, or account changes.
 
-Signed-in users can choose **Sign out** from the **⋮** account menu next to their avatar at the top right of the app header. The avatar shows their Google profile picture when available, with the first letter of their name as a fallback.
+Signed-in users can choose **Sign out** from the **⋮** account menu next to their avatar in the top bar. The avatar shows their Google profile picture when available, with the first letter of their name as a fallback.
 
 [Streamlit OIDC setup](https://docs.streamlit.io/develop/concepts/connections/authentication) · [Auth0 hosted signup](https://support.auth0.com/center/s/article/How-to-Redirect-Users-directly-to-the-Hosted-Signup-Page) · [Auth0 Google setup](https://auth0.com/docs/authenticate/identity-providers/social-identity-providers/google) · [Auth0 usernames](https://auth0.com/docs/authenticate/database-connections/require-username)

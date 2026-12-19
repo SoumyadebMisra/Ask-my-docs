@@ -344,8 +344,30 @@ def render_account_menu():
         'background:color-mix(in srgb,currentColor 12%,transparent)">'
         f'<span aria-hidden="true">{escape(initial)}</span>{photo}</span>'
     )
-    with st.container(width="content", horizontal=True, vertical_alignment="center", gap=None):
-        st.html(avatar, width="content")
+    # Match Streamlit's top bar and reserve room for the profile beside its native controls.
+    toolbar_style = """
+        <style>
+        [data-testid="stToolbar"] {
+            padding-inline-end: 4.5rem;
+        }
+        [data-testid="stToolbar"] > div > :last-child {
+            min-width: 0;
+        }
+        .st-key-account-toolbar {
+            position: fixed;
+            inset-block-start: 0;
+            inset-inline-end: 1rem;
+            height: 3.75rem;
+            z-index: 999991;
+        }
+        @media print {
+            .st-key-account-toolbar { display: none; }
+        }
+        </style>
+    """
+    with st.container(key="account-toolbar", width="content", horizontal=True,
+                      vertical_alignment="center", gap=None):
+        st.html(toolbar_style + avatar, width="content")
         with st.popover("⋮", help="Account options", type="tertiary"):
             st.text(name)
             if st.button("Sign out", icon=":material/logout:", width="stretch"):
@@ -388,10 +410,9 @@ def run():
         st.session_state.update(index=None, workspace=None, chunk_count=0, messages=[], upload_version=0)
 
     actor = session_actor()
-    with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
-        st.title("Ask My Docs", width="content")
-        if actor.member:
-            render_account_menu()
+    if actor.member:
+        render_account_menu()
+    st.title("Ask My Docs")
     st.caption("Upload Markdown and text files, then ask questions about what they say.")
     if not actor.member:
         render_guest_entry()
