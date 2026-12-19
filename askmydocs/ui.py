@@ -1,7 +1,9 @@
 from functools import partial
+from html import escape
 import logging
 from pathlib import Path
-from urllib.parse import urlsplit
+import re
+from urllib.parse import quote, urlsplit
 from uuid import uuid4
 from weakref import finalize
 
@@ -319,13 +321,39 @@ def session_actor() -> Actor:
     return actor
 
 
-def render_auth(actor: Actor):
-    if actor.member:
-        if st.sidebar.button("Sign out"):
-            clear_workspace()
-            st.logout()
-        return
+def render_account_menu():
+    profile = st.user.to_dict()
+    name = next(
+        (value.strip() for key in ("name", "nickname", "preferred_username", "email")
+         if isinstance(value := profile.get(key), str) and value.strip()),
+        "Account",
+    )
+    initial = next((letter.upper() for letter in name if letter.isalpha()), "A")
+    picture = profile.get("picture")
+    photo = ""
+    if isinstance(picture, str) and re.fullmatch(r"https://lh[0-9]+\.googleusercontent\.com/[^\s]+", picture):
+        url = escape(quote(picture, safe=":/?&=+%._~-"), quote=True)
+        # A background image leaves the initial visible if Google cannot serve the photo.
+        photo = (
+            '<span aria-hidden="true" style="position:absolute;inset:0;border-radius:inherit;'
+            f'background:center / cover no-repeat url(\'{url}\')"></span>'
+        )
+    avatar = (
+        '<span role="img" aria-label="Profile avatar" style="position:relative;display:grid;'
+        'place-items:center;width:2rem;height:2rem;border-radius:50%;font-weight:600;'
+        'background:color-mix(in srgb,currentColor 12%,transparent)">'
+        f'<span aria-hidden="true">{escape(initial)}</span>{photo}</span>'
+    )
+    with st.container(width="content", horizontal=True, vertical_alignment="center", gap=None):
+        st.html(avatar, width="content")
+        with st.popover("⋮", help="Account options", type="tertiary"):
+            st.text(name)
+            if st.button("Sign out", icon=":material/logout:", width="stretch"):
+                clear_workspace()
+                st.logout()
 
+
+def render_guest_entry():
     guest = st.session_state.get("continue_as_guest")
     login_enabled = configured()
     signup_enabled = login_enabled and configured(signup=True)
@@ -356,14 +384,17 @@ def render_auth(actor: Actor):
 
 def run():
     st.set_page_config(page_title="Ask My Docs", page_icon="📚", layout="centered")
-    st.title("Ask My Docs")
-    st.caption("Upload Markdown and text files, then ask questions about what they say.")
-
     if "index" not in st.session_state:
         st.session_state.update(index=None, workspace=None, chunk_count=0, messages=[], upload_version=0)
 
     actor = session_actor()
-    render_auth(actor)
+    with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+        st.title("Ask My Docs", width="content")
+        if actor.member:
+            render_account_menu()
+    st.caption("Upload Markdown and text files, then ask questions about what they say.")
+    if not actor.member:
+        render_guest_entry()
     try:
         rate_store = configured_store()
     except ValueError:

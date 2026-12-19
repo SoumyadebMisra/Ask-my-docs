@@ -2,6 +2,7 @@ import os
 import unittest
 from io import BytesIO
 from pathlib import Path
+from time import time
 from unittest.mock import patch
 from zipfile import ZipFile
 
@@ -21,10 +22,10 @@ def button(app, label):
 
 
 class HomeAuthTests(unittest.TestCase):
-    def app(self, *, login=False, signup=False):
+    def app(self, *, login=False, signup=False, user=None):
         app_path = Path(__file__).resolve().parents[1] / "app.py"
         app = AppTest.from_file(str(app_path), default_timeout=45)
-        app.user = {"is_logged_in": False}
+        app.user = {"is_logged_in": False} if user is None else user
         app.secrets["auth"] = {}
         if login:
             credentials = {
@@ -70,6 +71,35 @@ class HomeAuthTests(unittest.TestCase):
         self.assertTrue(button(app, "Log in").proto.disabled)
         self.assertTrue(button(app, "Sign up").proto.disabled)
         self.assertFalse(button(app, "Continue as guest").proto.disabled)
+
+    def test_google_profile_and_sign_out_in_the_account_menu(self):
+        photo = "https://lh3.googleusercontent.com/a/example"
+        app = self.app(login=True, user={
+            "is_logged_in": True, "iss": "https://example.test/", "sub": "google-oauth2|123",
+            "exp": time() + 600, "name": "Amelia Park", "picture": photo,
+        })
+        self.assertFalse(app.exception)
+        self.assertIn(photo, app.html[0].body)
+        self.assertNotIn("Sign out", [widget.label for widget in app.sidebar.button])
+        menu = app.get("popover")[0]
+        self.assertEqual(menu.proto.popover.label, "⋮")
+        self.assertEqual([widget.label for widget in menu.button], ["Sign out"])
+
+        app.session_state["messages"] = ["temporary workspace message"]
+        with patch("askmydocs.ui.st.logout") as logout:
+            button(app, "Sign out").click().run()
+            logout.assert_called_once_with()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.session_state["messages"], [])
+
+    def test_profile_uses_a_name_initial_without_a_google_picture(self):
+        app = self.app(login=True, user={
+            "is_logged_in": True, "iss": "https://example.test/", "sub": "auth0|123",
+            "exp": time() + 600, "name": "  Élodie Smith", "picture": "https://example.test/photo",
+        })
+        self.assertFalse(app.exception)
+        self.assertIn(">É</span>", app.html[0].body)
+        self.assertNotIn("https://example.test/photo", app.html[0].body)
 
 
 class WorkspaceFlowTests(unittest.TestCase):
