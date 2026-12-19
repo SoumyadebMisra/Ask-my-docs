@@ -347,26 +347,34 @@ def render_account_menu():
     # Match Streamlit's top bar and reserve room for the profile beside its native controls.
     toolbar_style = """
         <style>
-        [data-testid="stToolbar"] {
-            padding-inline-end: 4.5rem;
+        [data-testid="stToolbar"] > div {
+            width: calc(100% - 4.5rem);
         }
         [data-testid="stToolbar"] > div > :last-child {
             min-width: 0;
         }
         .st-key-account-toolbar {
             position: fixed;
-            inset-block-start: 0;
-            inset-inline-end: 1rem;
+            inset: 0 1rem auto auto;
+            width: max-content !important;
+            max-width: 4.5rem;
             height: 3.75rem;
+            margin: 0;
             z-index: 999991;
+            pointer-events: none;
+        }
+        .st-key-account-toolbar [data-testid="stPopoverButton"] {
+            pointer-events: auto;
         }
         @media print {
             .st-key-account-toolbar { display: none; }
         }
         </style>
     """
-    with st.container(key="account-toolbar", width="content", horizontal=True,
-                      vertical_alignment="center", gap=None):
+    with st.container(
+        key="account-toolbar", width="content", horizontal=True, wrap=False,
+        vertical_alignment="center", horizontal_alignment="right", gap=None,
+    ):
         st.html(toolbar_style + avatar, width="content")
         with st.popover("⋮", help="Account options", type="tertiary"):
             st.text(name)
