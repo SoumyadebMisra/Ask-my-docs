@@ -19,7 +19,7 @@ Run the tests with `.venv/bin/python -m unittest discover -s tests -v`.
 
 ## Project workspace
 
-Choose **Continue as guest** for a temporary folder and cited search. Signed-in members can save up to five private projects, preview and approve edits, and export the revised folder as a ZIP. Saved projects expire 30 days after upload. Approved edits are saved as new versions. Open **Version history** to inspect, export, or restore an earlier snapshot.
+From the home page, choose **Log in**, **Sign up**, or **Continue as guest**. Guests can upload a temporary folder and use cited search. Signed-in members can save up to five private projects, preview and approve edits, and export the revised folder as a ZIP. Saved projects expire 30 days after upload. Approved edits are saved as new versions. Open **Version history** to inspect, export, or restore an earlier snapshot.
 
 For staging and hosted setup, follow [authentication](docs/04-auth.md), [Supabase storage and cleanup](docs/05-persistence.md), [guest and member permissions](docs/06-guest-permissions.md), [rate limiting](docs/07-rate-limits.md), and [version history and upload budgets](docs/08-versions.md). For a global public demo without hosted model calls, set `ASK_DOCS_BACKEND = "search"`.
 
