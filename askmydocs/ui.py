@@ -1,5 +1,4 @@
 from functools import partial
-from html import escape
 import logging
 from pathlib import Path
 import re
@@ -330,53 +329,80 @@ def render_account_menu():
     )
     initial = next((letter.upper() for letter in name if letter.isalpha()), "A")
     picture = profile.get("picture")
-    photo = ""
+    photo = "none"
     if isinstance(picture, str) and re.fullmatch(r"https://lh[0-9]+\.googleusercontent\.com/[^\s]+", picture):
-        url = escape(quote(picture, safe=":/?&=+%._~-"), quote=True)
-        # A background image leaves the initial visible if Google cannot serve the photo.
-        photo = (
-            '<span aria-hidden="true" style="position:absolute;inset:0;border-radius:inherit;'
-            f'background:center / cover no-repeat url(\'{url}\')"></span>'
-        )
-    avatar = (
-        '<span role="img" aria-label="Profile avatar" style="position:relative;display:grid;'
-        'place-items:center;width:2rem;height:2rem;border-radius:50%;font-weight:600;'
-        'background:color-mix(in srgb,currentColor 12%,transparent)">'
-        f'<span aria-hidden="true">{escape(initial)}</span>{photo}</span>'
-    )
+        url = quote(picture, safe=":/?&=+%._~-")
+        photo = f"url('{url}')"
+
     # Match Streamlit's top bar and reserve room for the profile beside its native controls.
-    toolbar_style = """
+    st.html(f"""
         <style>
-        [data-testid="stToolbar"] > div {
-            width: calc(100% - 4.5rem);
-        }
-        [data-testid="stToolbar"] > div > :last-child {
+        [data-testid="stToolbar"] > div {{
+            width: calc(100% - 3rem);
+        }}
+        [data-testid="stToolbar"] > div > :last-child {{
             min-width: 0;
-        }
-        .st-key-account-toolbar {
+        }}
+        .st-key-account-toolbar {{
             position: fixed;
             inset: 0 1rem auto auto;
-            width: max-content !important;
-            max-width: 4.5rem;
+            width: 2.25rem !important;
             height: 3.75rem;
             margin: 0;
             z-index: 999991;
             pointer-events: none;
-        }
-        .st-key-account-toolbar [data-testid="stPopoverButton"] {
+        }}
+        .st-key-account-toolbar [data-testid="stPopoverButton"] {{
+            position: relative;
+            display: grid;
+            place-items: center;
+            width: 2.25rem;
+            min-width: 0;
+            height: 2.25rem;
+            min-height: 0;
+            padding: 0;
+            border-radius: 50%;
+            background: color-mix(in srgb, currentColor 12%, transparent);
             pointer-events: auto;
-        }
-        @media print {
-            .st-key-account-toolbar { display: none; }
-        }
+        }}
+        /* Keep the picker label available to screen readers without the visible chevron. */
+        .st-key-account-toolbar [data-testid="stPopoverButton"] > div {{
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+        }}
+        .st-key-account-toolbar [data-testid="stPopoverButton"]::before {{
+            content: "{initial}";
+            content: "{initial}" / "";
+            font-weight: 600;
+        }}
+        /* The initial remains visible if the photo is missing or fails to load. */
+        .st-key-account-toolbar [data-testid="stPopoverButton"]::after {{
+            content: "";
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+            background: center / cover no-repeat {photo};
+            pointer-events: none;
+        }}
+        .st-key-account-toolbar [data-testid="stPopoverButton"]:hover {{
+            box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 30%, transparent);
+        }}
+        .st-key-account-toolbar [data-testid="stPopoverButton"]:focus-visible {{
+            outline: 2px solid currentColor;
+            outline-offset: 2px;
+        }}
+        @media print {{
+            .st-key-account-toolbar {{ display: none; }}
+        }}
         </style>
-    """
+    """)
     with st.container(
-        key="account-toolbar", width="content", horizontal=True, wrap=False,
-        vertical_alignment="center", horizontal_alignment="right", gap=None,
+        key="account-toolbar", width="content", horizontal=True, vertical_alignment="center",
     ):
-        st.html(toolbar_style + avatar, width="content")
-        with st.popover("⋮", help="Account options", type="tertiary"):
+        with st.popover("Account options", type="tertiary"):
             st.text(name)
             if st.button("Sign out", icon=":material/logout:", width="stretch"):
                 clear_workspace()

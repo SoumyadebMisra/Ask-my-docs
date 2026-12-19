@@ -82,7 +82,7 @@ class HomeAuthTests(unittest.TestCase):
         self.assertIn(photo, app.html[0].body)
         self.assertNotIn("Sign out", [widget.label for widget in app.sidebar.button])
         menu = app.get("popover")[0]
-        self.assertEqual(menu.proto.popover.label, "⋮")
+        self.assertEqual(menu.proto.popover.label, "Account options")
         self.assertEqual([widget.label for widget in menu.button], ["Sign out"])
 
         app.session_state["messages"] = ["temporary workspace message"]
@@ -98,7 +98,7 @@ class HomeAuthTests(unittest.TestCase):
             "exp": time() + 600, "name": "  Élodie Smith", "picture": "https://example.test/photo",
         })
         self.assertFalse(app.exception)
-        self.assertIn(">É</span>", app.html[0].body)
+        self.assertIn('content: "É"', app.html[0].body)
         self.assertNotIn("https://example.test/photo", app.html[0].body)
 
 
