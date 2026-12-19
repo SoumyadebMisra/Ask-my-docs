@@ -1,6 +1,6 @@
 import chromadb
 from sentence_transformers import SentenceTransformer
-from ingestion import load_chunks
+from askmydocs.ingestion import load_chunks
 from pathlib import Path
 
 model = SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2')
