@@ -1,5 +1,6 @@
 """Session identity and server-side project permissions."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from hashlib import sha256
 import time
@@ -14,14 +15,25 @@ class Actor:
     member: bool
 
 
-def configured() -> bool:
+def configured(*, signup: bool = False) -> bool:
     try:
         config = st.secrets.get("auth", {})
-        return all(config.get(field) for field in (
-            "server_metadata_url", "client_id", "client_secret", "cookie_secret", "redirect_uri",
-        ))
     except StreamlitSecretNotFoundError:
         return False
+
+    credentials = ("server_metadata_url", "client_id", "client_secret")
+    if not isinstance(config, Mapping) or not all(
+        config.get(field) for field in (*credentials, "cookie_secret", "redirect_uri")
+    ):
+        return False
+    if not signup:
+        return True
+
+    provider = config.get("signup", {})
+    if not isinstance(provider, Mapping) or not all(provider.get(field) for field in credentials):
+        return False
+    options = provider.get("authorize_params", {})
+    return isinstance(options, Mapping) and options.get("screen_hint") == "signup"
 
 
 def account(claims: dict, *, now: float | None = None) -> Actor | None:

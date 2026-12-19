@@ -320,22 +320,38 @@ def session_actor() -> Actor:
 
 
 def render_auth(actor: Actor):
-    auth_enabled = configured()
     if actor.member:
         if st.sidebar.button("Sign out"):
             clear_workspace()
             st.logout()
-    else:
-        if auth_enabled and st.sidebar.button("Sign in or create account"):
+        return
+
+    guest = st.session_state.get("continue_as_guest")
+    login_enabled = configured()
+    signup_enabled = login_enabled and configured(signup=True)
+    if login_enabled or not guest:
+        login_column, signup_column = st.columns(2)
+        if login_column.button("Log in", type="primary", disabled=not login_enabled, width="stretch"):
             clear_workspace()
             st.login()
-        if not st.session_state.get("continue_as_guest"):
-            st.info("Sign in to edit and save projects, or continue as a guest to ask questions.")
-            if st.button("Continue as guest"):
-                st.session_state.continue_as_guest = True
-                st.rerun()
-            st.stop()
+        if signup_column.button("Sign up", disabled=not signup_enabled, width="stretch"):
+            clear_workspace()
+            st.login("signup")
+
+    if guest:
         st.sidebar.caption("Guest · temporary projects and questions")
+        return
+
+    if not login_enabled:
+        st.info("Account access is unavailable. You can still ask questions as a guest.")
+    elif not signup_enabled:
+        st.caption("New account registration is unavailable.")
+    else:
+        st.caption("Log in or sign up to edit and save projects.")
+    if st.button("Continue as guest"):
+        st.session_state.continue_as_guest = True
+        st.rerun()
+    st.stop()
 
 
 def run():

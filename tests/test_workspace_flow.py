@@ -20,6 +20,58 @@ def button(app, label):
     return next(widget for widget in app.button if widget.label == label)
 
 
+class HomeAuthTests(unittest.TestCase):
+    def app(self, *, login=False, signup=False):
+        app_path = Path(__file__).resolve().parents[1] / "app.py"
+        app = AppTest.from_file(str(app_path), default_timeout=45)
+        app.user = {"is_logged_in": False}
+        app.secrets["auth"] = {}
+        if login:
+            credentials = {
+                "client_id": "test-client",
+                "client_secret": "test-secret",
+                "server_metadata_url": "https://example.test/.well-known/openid-configuration",
+            }
+            app.secrets["auth"] = {
+                **credentials,
+                "cookie_secret": "test-cookie-secret",
+                "redirect_uri": "http://localhost:8501/oauth2callback",
+            }
+            if signup:
+                app.secrets["auth"]["signup"] = {
+                    **credentials,
+                    "authorize_params": {"screen_hint": "signup", "prompt": "login"},
+                }
+        return app.run()
+
+    def test_home_page_buttons_start_the_corresponding_auth_flow(self):
+        app = self.app(login=True, signup=True)
+        self.assertFalse(app.exception)
+        self.assertEqual(
+            [widget.label for widget in app.main.button],
+            ["Log in", "Sign up", "Continue as guest"],
+        )
+        with patch("askmydocs.ui.st.login") as login:
+            button(app, "Log in").click().run()
+            login.assert_called_once_with()
+        with patch("askmydocs.ui.st.login") as login:
+            button(app, "Sign up").click().run()
+            login.assert_called_once_with("signup")
+
+    def test_existing_login_configuration_keeps_login_available(self):
+        app = self.app(login=True)
+        self.assertFalse(app.exception)
+        self.assertFalse(button(app, "Log in").proto.disabled)
+        self.assertTrue(button(app, "Sign up").proto.disabled)
+
+    def test_missing_auth_configuration_leaves_guest_available(self):
+        app = self.app()
+        self.assertFalse(app.exception)
+        self.assertTrue(button(app, "Log in").proto.disabled)
+        self.assertTrue(button(app, "Sign up").proto.disabled)
+        self.assertFalse(button(app, "Continue as guest").proto.disabled)
+
+
 class WorkspaceFlowTests(unittest.TestCase):
     def setUp(self):
         settings = patch.dict(os.environ, {"ASK_DOCS_BACKEND": "search"})
