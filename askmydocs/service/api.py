@@ -26,7 +26,7 @@ class ProjectName(BaseModel):
 
 def create_app(*, catalog=None, origin=None, oidc=True, serve_ui=True, indexes=None, generate=None, generate_edit=None):
     origin = workspace_origin(origin)
-    app = FastAPI(title="Ask My Docs workspace", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="DocTrail workspace", docs_url=None, redoc_url=None, openapi_url=None)
     catalog = catalog or Catalog(configured_store())
     sessions = Sessions(secure=origin.startswith("https://"))
     app.state.workspace_sessions = sessions

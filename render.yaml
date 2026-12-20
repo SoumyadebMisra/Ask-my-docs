@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: ask-my-docs-staging
+    name: doctrail-staging
     branch: workspace-deployment
     runtime: docker
     dockerfilePath: ./Dockerfile.workspace

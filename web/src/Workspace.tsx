@@ -230,7 +230,7 @@ export function Workspace() {
   }
 
   if (!session?.actor) return <main className="welcome">
-    <span className="brand-icon"><BookOpen size={23} /></span><h1>Ask My Docs</h1>
+    <span className="brand-icon"><BookOpen size={23} /></span><h1>DocTrail</h1>
     <p>Ask questions about your documents and open the evidence.</p>
     {new URLSearchParams(location.search).has("auth") && <p role="alert">Sign-in could not be completed. Try again.</p>}
     {error && <p role="alert">{error}</p>}
@@ -240,7 +240,7 @@ export function Workspace() {
 
   return <div className="workspace">
     <header className="topbar">
-      <div className="brand"><span className="brand-icon"><BookOpen size={19} /></span><strong>Ask My Docs</strong></div>
+      <div className="brand"><span className="brand-icon"><BookOpen size={19} /></span><strong>DocTrail</strong></div>
       <select aria-label="Project" value={projectId} onChange={e => { setProjectId(e.target.value); setMode("Query"); setError(""); }}>
         <option value="" disabled>Select a project</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select>

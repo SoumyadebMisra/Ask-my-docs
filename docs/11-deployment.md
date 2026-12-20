@@ -23,9 +23,9 @@ The smoke test creates a temporary guest project, retrieves its policy using Min
 ## Run the image locally or on another Docker host
 
 ```sh
-docker build -f Dockerfile.workspace -t ask-my-docs .
+docker build -f Dockerfile.workspace -t doctrail .
 docker run --rm --env PORT=8000 --env WORKSPACE_ORIGIN=http://localhost:8000 \
-  --publish 8000:8000 ask-my-docs
+  --publish 8000:8000 doctrail
 ```
 
 Pass server secrets at runtime using the host's environment or an ignored environment file. The container starts one API worker, even if the host sets a higher concurrency default. Browser sessions, guest uploads, conversation state and Chroma indexes live in that process. Restarts clear them and leave saved ZIPs and metadata in Supabase. Keep staging in passage-search mode unless you have configured a model account and want to verify generation.

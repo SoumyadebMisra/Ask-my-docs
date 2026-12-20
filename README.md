@@ -1,4 +1,4 @@
-# Ask My Docs
+# DocTrail
 
 Ask questions about saved document versions, open cited passages, compare snapshots, and save reviewed edits. The React workspace uses FastAPI, MiniLM, Chroma, Auth0 and Supabase.
 

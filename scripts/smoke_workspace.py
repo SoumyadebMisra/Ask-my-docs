@@ -31,7 +31,7 @@ def smoke(origin: str):
             sleep(1)
 
     page = call("/", accept_json=False)
-    assert "Ask My Docs" in page and "/assets/" in page, "Missing React build"
+    assert "DocTrail" in page and "/assets/" in page, "Missing React build"
     assert call("/api/session/guest", payload={})["member"] is False
     data = BytesIO()
     with ZipFile(data, "w") as archive:
