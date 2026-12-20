@@ -143,6 +143,20 @@ class WorkspaceApiTests(unittest.TestCase):
         self.client.get("/fixture/other")
         self.assertEqual(self.client.post(self.path + "/query", json={"question": "@v2 returns"}).status_code, 404)
 
+    def test_comparison_finds_deadline_and_removed_exception(self):
+        turn = self.ask("Compare version 1 and version 2")["turn"]
+        pair = turn["comparison"][0]
+        self.assertEqual((pair["before"], pair["after"]), ("v1", "v2"))
+        self.assertEqual([file["path"] for file in pair["files"]], ["policies/returns.md"])
+        hunk = pair["files"][0]["hunks"][0]
+        self.assertIn("30 days", hunk["before"])
+        self.assertIn("clearance orders", hunk["before"])
+        self.assertIn("45 days", hunk["after"])
+        self.assertNotIn("clearance orders", hunk["after"])
+        self.assertEqual(hunk["earlier"]["version_label"], "v1")
+        self.assertEqual(hunk["later"]["version_label"], "v2")
+        self.assertEqual({hit["version_label"] for hit in turn["evidence"]}, {"v1", "v2"})
+
     def test_insufficient_evidence_and_index_retry(self):
         result = self.ask("@v2 FREE PARKING")["turn"]
         self.assertEqual(result["citations"], [])

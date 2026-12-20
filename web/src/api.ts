@@ -33,9 +33,13 @@ export type Citation = {
   id: string; version_id: string; version_label: string; file_id: string; path: string;
   text: string; start_line: number; end_line: number; number?: number;
 };
+export type Change = { path: string; kind: "added" | "removed" | "modified"; truncated: boolean;
+  hunks: { before: string; after: string; earlier: Citation | null; later: Citation | null }[];
+};
+export type Comparison = { before: string; after: string; files: Change[] };
 export type Turn = {
   id: string; question: string; answer: string; evidence: Citation[]; citations: Citation[];
-  versions: Version[]; warning: string | null;
+  versions: Version[]; comparison: Comparison[]; warning: string | null;
 };
 export type Picker = {
   kind: "selection"; pending_id: string; question: string; minimum: number;

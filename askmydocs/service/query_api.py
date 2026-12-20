@@ -5,6 +5,7 @@ from uuid import uuid4
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, Field
 
+from askmydocs.service.comparison import changed_evidence, compare_snapshots, model_diff
 from askmydocs.limits import consume
 from askmydocs.service.conversations import Conversation, Pending, Scope, TAG, confirm, resolve
 from askmydocs.service.rag import IndexUnavailable, Indexes, answer_question, generator
@@ -53,15 +54,21 @@ def register_query_routes(app, sessions, catalog, *, indexes=None, generate=None
         clean = TAG.sub("", question).strip() or question
         search_text = clean
         if len(clean.split()) < 12 and conversation.turns:
-            search_text += "\nEarlier topic: " + conversation.turns[-1]["question"][:400]
+            search_text += "\nEarlier topics: " + " ".join(turn["question"][:250] for turn in conversation.turns[-3:])
         evidence = []
+        snapshots = []
         for version in selected:
             documents = catalog.load(session.actor, project, version, session.temporary)
+            snapshots.append((version, documents))
             evidence.extend(indexes.retrieve(version, documents, search_text))
-        answer, citations, warning = answer_question(question, evidence, conversation.turns, generate())
+        comparison = compare_snapshots(snapshots, [item["path"] for item in evidence]) if scope.comparison else []
+        diff_passages = changed_evidence(comparison)
+        answer, citations, warning = answer_question(
+            question, [*diff_passages, *evidence], conversation.turns, generate(), model_diff(comparison),
+        )
         turn = {"id": uuid4().hex, "question": question, "answer": answer, "evidence": evidence,
                 "citations": citations, "versions": [version_summary(version) for version in selected],
-                "warning": warning}
+                "warning": warning, "comparison": comparison}
         conversation.record(turn, scope.ids)
         return {"kind": "answer", "turn": turn, "default": conversation.default}
 

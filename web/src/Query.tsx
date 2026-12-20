@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowUp, GitBranch, MessageSquare, Plus, SlidersHorizontal } from "lucide-react";
-import { api, ApiError, post, projectPath, versionPath, type Citation, type Conversation, type Picker, type QueryResult, type Turn, type Version } from "./api";
+import { api, ApiError, post, projectPath, versionPath, type Change, type Citation, type Conversation, type Picker, type QueryResult, type Turn, type Version } from "./api";
 
 type Selection = Pick<Picker, "versions" | "selected" | "minimum" | "reason"> & { pending_id?: string; question?: string };
 
@@ -39,6 +39,22 @@ export function CitationButton({ item, select }: { item: Citation; select: (item
   </button>;
 }
 
+export function Changes({ files, cite }: { files: Change[]; cite?: (item: Citation) => void }) {
+  if (!files.length) return <p className="status">No file changes.</p>;
+  return <ul className="changes">{files.map(file => <li key={file.path}>
+    <details>
+      <summary><span className={`change-kind ${file.kind}`}>{file.kind}</span>{file.path}</summary>
+      {file.hunks.map((hunk, index) => <div key={index} className="diff-hunk">
+        {hunk.before && <pre className="removed">{hunk.before}</pre>}
+        {hunk.after && <pre className="added">{hunk.after}</pre>}
+        {cite && hunk.earlier && <CitationButton item={hunk.earlier} select={cite} />}
+        {cite && hunk.later && <CitationButton item={hunk.later} select={cite} />}
+      </div>)}
+      {file.truncated && <p className="status">Diff preview is shortened.</p>}
+    </details>
+  </li>)}</ul>;
+}
+
 function Answer({ turn, cite, persist }: { turn: Turn; cite: (item: Citation) => void; persist: (ids: string[]) => void }) {
   const citations = new Map(turn.citations.map(item => [item.number, item]));
   return <article className="turn">
@@ -50,6 +66,10 @@ function Answer({ turn, cite, persist }: { turn: Turn; cite: (item: Citation) =>
         const citation = match && citations.get(Number(match[1]));
         return citation ? <button key={index} className="inline-citation" aria-label={`Open citation ${citation.number} in ${citation.version_label}`} onClick={() => cite(citation)}>{part}</button> : <span key={index}>{part}</span>;
       })}</p>
+      {turn.comparison?.map(pair => <section key={pair.before + pair.after} className="comparison">
+        <h2>{pair.before} → {pair.after} · {pair.files.length} changed {pair.files.length === 1 ? "file" : "files"}</h2>
+        <Changes files={pair.files} cite={cite} />
+      </section>)}
       {turn.evidence.length > 0 && <details className="evidence"><summary>Retrieved evidence</summary>
         {turn.evidence.map(item => <div key={item.id}><CitationButton item={item} select={cite} /><p>{item.text}</p></div>)}
       </details>}

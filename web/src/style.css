@@ -145,3 +145,11 @@ dialog fieldset { border: 1px solid var(--line); }
 .pick-option input { width: auto; }
 .dialog-actions { justify-content: flex-end; }
 .query-error { font-size: .84rem; color: var(--negative); margin-bottom: .4rem; }
+.comparison { margin: .7rem 0; padding: .65rem; border: 1px solid var(--line); border-radius: .5rem; }
+.changes { margin: .45rem 0; padding: 0; list-style: none; }
+.changes summary { cursor: pointer; padding: .3rem 0; font-size: .84rem; overflow-wrap: anywhere; }
+.change-kind { margin: 0 .4rem; font-size: .74rem; font-weight: 600; }
+.added { color: var(--accent); }
+.removed { color: var(--negative); }
+.diff-hunk { padding: .3rem .5rem; background: var(--base); border-radius: .4rem; margin: .3rem 0; }
+.diff-hunk pre { margin: .2rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
