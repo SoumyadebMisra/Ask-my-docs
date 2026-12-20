@@ -103,7 +103,7 @@ class Catalog:
             except ValueError as error:
                 raise Unavailable(str(error)) from error
             versions = [
-                Version(version_id(project.id, row.version), row.version, row.published_at, getattr(row, "note", None))
+                Version(version_id(project.id, row.version), row.version, row.published_at, row.note)
                 for row in rows
             ]
             return project, versions

@@ -11,7 +11,8 @@ from starlette.staticfiles import StaticFiles
 
 from askmydocs.generation import setting
 from askmydocs.limits import LimitReached, consume
-from askmydocs.projects import configured_store
+from askmydocs.projects import ProjectConflict, configured_store
+from askmydocs.service.edit_api import register_edit_routes
 from askmydocs.service.identity import Sessions, public_profile, setup_oidc
 from askmydocs.service.query_api import register_query_routes, selected_version
 from askmydocs.service.rag import IndexUnavailable
@@ -62,6 +63,10 @@ def create_app(*, catalog=None, origin=None, oidc=True, serve_ui=True, indexes=N
     @app.exception_handler(RequestException)
     def storage_failed(_request, _error):
         return JSONResponse({"detail": "Project storage is unavailable. Try again."}, 503)
+
+    @app.exception_handler(ProjectConflict)
+    def conflict(_request, error):
+        return JSONResponse({"detail": str(error)}, 409)
 
     @app.exception_handler(IndexUnavailable)
     def index_failed(_request, error):
@@ -143,7 +148,8 @@ def create_app(*, catalog=None, origin=None, oidc=True, serve_ui=True, indexes=N
                 return {"id": source_id, "path": path, "text": text, "version": version_summary(version)}
         raise Unavailable("This file does not exist in the selected version.")
 
-    register_query_routes(app, sessions, catalog, indexes=indexes, generate=generate)
+    indexes = register_query_routes(app, sessions, catalog, indexes=indexes, generate=generate)
+    register_edit_routes(app, sessions, catalog, indexes)
 
     ui = Path(__file__).resolve().parents[2] / "web" / "dist"
     if serve_ui and ui.is_dir():

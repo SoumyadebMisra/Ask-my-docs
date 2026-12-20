@@ -78,7 +78,11 @@ function Answer({ turn, cite, persist }: { turn: Turn; cite: (item: Citation) =>
   </article>;
 }
 
-export function Query({ project, versions, cite }: { project: string; versions: Version[]; cite: (item: Citation) => void }) {
+export type QueryAction = { id: number; versions: Version[]; compare: boolean };
+
+export function Query({ project, versions, cite, action, visible }: {
+  project: string; versions: Version[]; cite: (item: Citation) => void; action?: QueryAction; visible: boolean;
+}) {
   const root = projectPath(project) + "/conversation";
   const [conversation, setConversation] = useState<Conversation>();
   const [selection, setSelection] = useState<Selection>();
@@ -89,6 +93,7 @@ export function Query({ project, versions, cite }: { project: string; versions: 
   const [option, setOption] = useState(0);
   const [suggesting, setSuggesting] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const handled = useRef<number>(0);
 
   useEffect(() => {
     let current = true;
@@ -122,6 +127,21 @@ export function Query({ project, versions, cite }: { project: string; versions: 
     setSelection(undefined);
   }
 
+  useEffect(() => {
+    if (!visible || !conversation || !action || action.id === handled.current) return;
+    handled.current = action.id;
+    if (action.compare) {
+      const comparison = action.versions.map(v => "@" + v.label).join(" ") + " What changed between these versions?";
+      setQuestion(comparison);
+      void send(comparison);
+    } else {
+      void request(() => setScope(action.versions.map(v => v.id)));
+      input.current?.focus();
+    }
+    // A save confirmation is consumed once when this conversation is ready.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [action, conversation, visible]);
+
   function changePicker() {
     setSelection({ versions, minimum: 1, selected: conversation?.default.length ? conversation.default : versions.slice(0, 1).map(v => v.id), reason: "Use these versions for questions without an explicit reference." });
   }
@@ -144,7 +164,7 @@ export function Query({ project, versions, cite }: { project: string; versions: 
     else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
   }
 
-  return <div className="query">
+  return <div className="query" hidden={!visible}>
     <div className="chat-head"><h1>Project chat</h1><button className="quiet" disabled={busy || !conversation} onClick={() => request(async () => {
       setConversation(await api<Conversation>(root + "/reset", post())); setQuestion(""); setSelection(undefined);
     })}><Plus size={16} /> New chat</button></div>
@@ -176,7 +196,7 @@ export function Query({ project, versions, cite }: { project: string; versions: 
         </ul>}
       </form>
     </div>
-    {selection && <VersionPicker selection={selection} busy={busy} close={() => setSelection(undefined)} confirm={ids => request(async () => {
+    {visible && selection && <VersionPicker selection={selection} busy={busy} close={() => setSelection(undefined)} confirm={ids => request(async () => {
       if (selection.pending_id) {
         const pendingPath = root + "/pending/" + selection.pending_id;
         setSelection({ ...selection, selected: ids });

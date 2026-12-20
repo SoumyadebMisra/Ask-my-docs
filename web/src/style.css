@@ -153,3 +153,25 @@ dialog fieldset { border: 1px solid var(--line); }
 .removed { color: var(--negative); }
 .diff-hunk { padding: .3rem .5rem; background: var(--base); border-radius: .4rem; margin: .3rem 0; }
 .diff-hunk pre { margin: .2rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.query[hidden] { display: none; }
+.preview-edit { margin: .25rem .9rem .7rem; }
+.editor { display: flex; flex-direction: column; gap: .65rem; padding: .9rem; min-width: 0; }
+.editor-header { display: grid; justify-items: start; gap: .5rem; }
+.editor-header h1 { font-size: 1.25rem; overflow-wrap: anywhere; }
+.editor-actions { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.editor-tools { display: flex; flex-wrap: wrap; padding: .25rem; gap: .2rem; background: var(--panel); border: 1px solid var(--line); border-radius: .45rem; }
+.code-editor { background: var(--panel); border: 1px solid var(--line); border-radius: .5rem; }
+.code-editor .cm-editor { min-height: 12rem; max-height: 55vh; }
+.code-editor .cm-content { color: var(--text); font: .9rem/1.6 ui-monospace, monospace; }
+.code-editor .cm-gutters, .code-editor .cm-panels { color: var(--muted); background: var(--subtle); border-color: var(--line); }
+.code-editor .cm-activeLine, .code-editor .cm-activeLineGutter { background: var(--badge); }
+.code-editor .cm-cursor, .code-editor .cm-dropCursor { border-color: var(--text); }
+.code-editor .cm-focused .cm-selectionBackground, .code-editor .cm-selectionBackground { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.preview-toggle { align-self: flex-start; }
+.markdown-preview, .save-review, .save-result, .edit-context { padding: .8rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--panel); overflow-wrap: anywhere; }
+.save-review, .save-result { display: grid; gap: .7rem; }
+.save-result { margin: 1rem; }
+.edit-context summary { cursor: pointer; font-size: .85rem; }
+.edit-context p { margin-top: .4rem; font-size: .85rem; color: var(--muted); }
+.editor-problem { font-size: .85rem; color: var(--negative); }
+dialog > p { margin: .7rem 0; }

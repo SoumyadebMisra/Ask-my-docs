@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { BookOpen, FileText, FolderClosed, GitBranch, History, LogOut, MessageSquare, Pencil, Plus, SunMoon } from "lucide-react";
-import { Query } from "./Query";
+import { Query, type QueryAction } from "./Query";
+import type { Draft, Saved } from "./Editor";
 import { zipSync } from "fflate";
-import { api, post, projectPath, versionPath, type Actor, type Citation, type Catalog, type Document, type FileRef, type Project, type Session, type Version } from "./api";
+import { api, ApiError, post, projectPath, versionPath, type Actor, type Citation, type Catalog, type Document, type FileRef, type Project, type Session, type Version } from "./api";
+
+const Editor = lazy(() => import("./Editor").then(module => ({ default: module.Editor })));
 
 export const errorText = (error: unknown) => error instanceof Error ? error.message : "Something went wrong.";
 
@@ -41,11 +44,14 @@ function FileTree({ tree, active, open }: { tree: Folder; active?: string; open:
 
 export function lines(text: string) { return text.split(/\r\n|\n|\r/); }
 
-export function Preview({ document, citation, close }: { document: Document; citation?: Citation; close: () => void }) {
+export function Preview({ document, citation, close, edit }: {
+  document: Document; citation?: Citation; close: () => void; edit?: () => void;
+}) {
   const highlighted = useRef<HTMLSpanElement>(null);
   useEffect(() => { highlighted.current?.scrollIntoView({ block: "nearest" }); }, [document, citation]);
   return <aside className="preview" aria-label="File preview">
     <div className="panel-heading"><div><span className="chip">{document.version.label}</span><h2>{document.path}</h2></div><button className="quiet" onClick={close} aria-label="Close preview">×</button></div>
+    {edit && <button className="preview-edit" onClick={edit}><Pencil size={15} /> Edit this file</button>}
     <pre className="source">{lines(document.text).map((line, index) => {
       const selected = citation && index + 1 >= citation.start_line && index + 1 <= citation.end_line;
       return <span key={index} ref={citation?.start_line === index + 1 ? highlighted : null} className={selected ? "highlight" : undefined}><i>{index + 1}</i>{line || " "}</span>;
@@ -64,6 +70,13 @@ export function Workspace() {
   const [citation, setCitation] = useState<Citation>();
   const activeProject = useRef(projectId);
   activeProject.current = projectId;
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const draft = drafts[projectId];
+  const [saveResult, setSaveResult] = useState<Saved>();
+  const [queryAction, setQueryAction] = useState<QueryAction>();
+  const actionId = useRef(0);
+  const [starting, setStarting] = useState<{ source: Document; evidence?: Citation }>();
+  const baseDialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<"Query" | "Edit">("Query");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -71,6 +84,17 @@ export function Workspace() {
   const [importing, setImporting] = useState(false);
   const [theme, setTheme] = useState(localStorage.getItem("ask-docs-theme") || "system");
 
+  useEffect(() => {
+    const unsaved = Object.values(drafts).some(item => item.text !== item.source.text);
+    if (!unsaved) return;
+    const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener("beforeunload", guard);
+    return () => window.removeEventListener("beforeunload", guard);
+  }, [drafts]);
+  useEffect(() => {
+    if (!starting || baseDialog.current?.open) return;
+    baseDialog.current?.showModal();
+  }, [starting]);
   useEffect(() => { api<Session>("/session").then(setSession).catch(e => setError(errorText(e))); }, []);
   useEffect(() => {
     globalThis.document.documentElement.dataset.theme = theme;
@@ -87,6 +111,7 @@ export function Workspace() {
 
   useEffect(() => {
     setCatalog(undefined); setVersion(undefined); setDocument(undefined); setFiles([]);
+    setStarting(undefined); setSaveResult(undefined); setQueryAction(undefined);
     if (!projectId) return;
     let current = true;
     setLoading(true);
@@ -110,7 +135,7 @@ export function Workspace() {
     try {
       await api(path, post());
       setSession(await api<Session>("/session"));
-      setProjectId(""); setProjects([]); setMode("Query");
+      setProjectId(""); setProjects([]); setMode("Query"); setDrafts({});
     } catch (e) { setError(errorText(e)); }
     finally { setBusy(false); }
   }
@@ -121,8 +146,37 @@ export function Workspace() {
     setError("");
     try {
       const source = await api<Document>(versionPath(projectId, snapshot) + "/files/" + file.id);
-      if (activeProject.current === projectId) { setDocument(source); setCitation(evidence); }
+      if (activeProject.current !== projectId) return;
+      if (mode === "Edit" && !evidence) startEditor(source);
+      else { setDocument(source); setCitation(evidence); }
     } catch (e) { if (activeProject.current === projectId) setError(errorText(e)); }
+  }
+
+  function openDraft(source: Document, evidence?: Citation) {
+    if (!catalog) return;
+    setDrafts(previous => ({ ...previous, [projectId]: {
+      source, text: source.text, expectedRevision: catalog.project.revision, citation: evidence,
+    } }));
+    setSaveResult(undefined); setStarting(undefined); setMode("Edit");
+  }
+
+  function startEditor(source: Document, evidence?: Citation) {
+    if (!session?.actor?.member || !catalog) return;
+    if (draft?.source.id === source.id && draft.source.version.id === source.version.id && !saveResult) {
+      setDrafts(previous => ({ ...previous, [projectId]: { ...draft, citation: evidence ?? draft.citation } }));
+      setMode("Edit"); return;
+    }
+    if (draft && draft.text !== draft.source.text && !window.confirm("Discard unsaved changes to open another file?")) return;
+    if (source.version.number !== catalog.project.revision) setStarting({ source, evidence });
+    else openDraft(source, evidence);
+  }
+
+  async function refreshCatalog() {
+    const fresh = await api<Catalog>(projectPath(projectId));
+    if (activeProject.current !== projectId) return undefined;
+    setCatalog(fresh);
+    setProjects(previous => previous.map(item => item.id === projectId ? fresh.project : item));
+    return fresh.project.revision;
   }
 
   async function upload(form: HTMLFormElement) {
@@ -157,7 +211,7 @@ export function Workspace() {
   return <div className="workspace">
     <header className="topbar">
       <div className="brand"><span className="brand-icon"><BookOpen size={19} /></span><strong>Ask My Docs</strong></div>
-      <select aria-label="Project" value={projectId} onChange={e => { setProjectId(e.target.value); setError(""); }}>
+      <select aria-label="Project" value={projectId} onChange={e => { setProjectId(e.target.value); setMode("Query"); setError(""); }}>
         <option value="" disabled>Select a project</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select>
       <span className="saved-version"><GitBranch size={15} /> {catalog ? `Saved v${catalog.project.revision}` : "No project"}</span>
@@ -169,7 +223,7 @@ export function Workspace() {
     </header>
 
     {error && <div className="error" role="alert">{error}<button className="quiet" aria-label="Dismiss error" onClick={() => setError("")}>×</button></div>}
-    <div className={`work-area ${document ? "with-preview" : ""}`}>
+    <div className={`work-area ${document && mode === "Query" ? "with-preview" : ""}`}>
       <aside className="navigation" aria-label="Project navigation">
         <div className="panel-heading"><h2>Files</h2><button className="quiet icon" aria-label="Import project" onClick={() => setImporting(!importing)}><Plus size={19} /></button></div>
         {importing && <form className="import-form" onSubmit={e => { e.preventDefault(); void upload(e.currentTarget); }}>
@@ -186,14 +240,49 @@ export function Workspace() {
         </li>)}</ul>
       </aside>
       <main className="canvas" aria-busy={loading}>
-        {catalog && mode === "Query" ? <Query key={projectId} project={projectId} versions={catalog.versions} cite={item => void open({ id: item.file_id, path: item.path }, item)} /> : <div className="empty">
+        {catalog && <Query key={projectId} project={projectId} versions={catalog.versions} visible={mode === "Query"} action={queryAction} cite={item => void open({ id: item.file_id, path: item.path }, item)} />}
+        {catalog && mode === "Edit" && draft && <Suspense fallback={<p role="status">Loading editor…</p>}><Editor key={projectId + draft.source.version.id + draft.source.id}
+          draft={draft} project={projectId} latest={catalog.project.revision}
+          change={text => setDrafts(previous => ({ ...previous, [projectId]: { ...previous[projectId], text } }))}
+          saved={async result => {
+            if (activeProject.current === projectId) setSaveResult(result);
+            setDrafts(previous => ({ ...previous, [projectId]: { ...draft, source: { ...draft.source, text: draft.text } } }));
+            await refreshCatalog();
+          }}
+          result={saveResult} indexReady={() => setSaveResult(previous => previous && { ...previous, index: "ready" })}
+          query={(versions, compare) => { setMode("Query"); setQueryAction({ id: ++actionId.current, versions, compare }); }}
+          refresh={refreshCatalog} back={() => setMode("Query")} /></Suspense>}
+        {(!catalog || (mode === "Edit" && !draft)) && <div className="empty">
           <span className="empty-icon">{mode === "Query" ? <MessageSquare size={25} /> : <Pencil size={25} />}</span>
           <h1>{loading ? "Opening project…" : mode === "Query" ? "Ask about your documents" : "Choose a file"}</h1>
-          <p>{catalog ? "Browse the file tree and version history to open the source." : "Import a folder or ZIP of Markdown and text files to start."}</p>
+          <p>{catalog ? "Open a file from the tree to begin editing." : "Import a folder or ZIP of Markdown and text files to start."}</p>
           {!catalog && <button className="primary" onClick={() => setImporting(true)}><Plus size={17} /> Import project</button>}
         </div>}
       </main>
-      {document && <Preview document={document} citation={citation} close={() => setDocument(undefined)} />}
+      {document && mode === "Query" && <Preview document={document} citation={citation} close={() => setDocument(undefined)}
+        edit={session.actor.member ? () => startEditor(document, citation) : undefined} />}
+      {starting && <dialog ref={baseDialog} onCancel={() => setStarting(undefined)} aria-labelledby="base-choice-title">
+        <h2 id="base-choice-title">Choose the draft base</h2>
+        <p>{starting.source.path} was opened in {starting.source.version.label}. A historical draft can supersede newer files when saved.</p>
+        <div className="dialog-actions">
+          <button onClick={() => setStarting(undefined)}>Cancel</button>
+          <button onClick={() => openDraft(starting.source, starting.evidence)}>Edit from {starting.source.version.label}</button>
+          <button className="primary" disabled={busy} onClick={async () => {
+            const latest = catalog?.versions.find(v => v.number === catalog.project.revision);
+            if (!latest) return;
+            setBusy(true); setError("");
+            try {
+              const source = await api<Document>(versionPath(projectId, latest.id) + "/files/" + starting.source.id);
+              if (activeProject.current === projectId) openDraft(source, starting.evidence);
+            } catch (e) {
+              if (activeProject.current === projectId) {
+                setStarting(undefined);
+                setError(e instanceof ApiError && e.status === 404 ? "This file was removed from the latest version. Reopen the historical file to edit it." : errorText(e));
+              }
+            } finally { setBusy(false); }
+          }}>Open latest file</button>
+        </div>
+      </dialog>}
     </div>
   </div>;
 }

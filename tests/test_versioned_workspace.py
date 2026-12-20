@@ -7,7 +7,7 @@ from askmydocs.projects import Project, ProjectVersion
 from askmydocs.service.api import create_app
 from askmydocs.service.conversations import resolve
 from askmydocs.service.rag import Indexes, passages
-from askmydocs.service.snapshots import Catalog, archive_documents, version_id
+from askmydocs.service.snapshots import Catalog, archive_documents, file_id, version_id
 
 
 V1 = "# Returns\nInternational orders can be returned within 30 days.\n"
@@ -47,8 +47,17 @@ class CopiedStore:
 
     def versions(self, actor, project_id):
         self.get(actor, project_id)
-        return [ProjectVersion(number, "2026-12-19T12:00:00Z", len(data), "private")
+        return [ProjectVersion(number, "2026-12-19T12:00:00Z", len(data), "private", self.notes.get((project_id, number)))
                 for number, data in sorted(self.data[project_id].items(), reverse=True)]
+
+    def save(self, actor, project_id, revision, data, *, note=""):
+        self.get(actor, project_id)
+        if revision != self.get(actor, project_id).revision:
+            from askmydocs.projects import ProjectConflict
+            raise ProjectConflict("The project changed.")
+        self.data[project_id][revision + 1] = data
+        self.notes[project_id, revision + 1] = note
+        return self.get(actor, project_id)
 
     def open(self, actor, project_id, *, version):
         project = self.get(actor, project_id)
@@ -156,6 +165,42 @@ class WorkspaceApiTests(unittest.TestCase):
         self.assertEqual(hunk["earlier"]["version_label"], "v1")
         self.assertEqual(hunk["later"]["version_label"], "v2")
         self.assertEqual({hit["version_label"] for hit in turn["evidence"]}, {"v1", "v2"})
+
+    def test_review_conflict_and_saving_historical_draft(self):
+        body = {"base_version_id": version_id("one", 1), "expected_revision": 2,
+                "file_id": file_id("policies/returns.md"), "replacement": V1.replace("30", "60") + EXCEPTION,
+                "note": "Restore the exception with a longer window"}
+        review = self.client.post("/api/projects/one/draft/review", json=body)
+        self.assertEqual(review.status_code, 200, review.text)
+        self.assertEqual(review.json()["superseded"], ["policies/returns.md"])
+        self.assertEqual(review.json()["next_number"], 3)
+        saved = self.client.post("/api/projects/one/draft/save", json=body)
+        self.assertEqual(saved.status_code, 201, saved.text)
+        self.assertEqual(saved.json()["version"]["label"], "v3")
+        self.assertEqual(saved.json()["index"], "ready")
+        same_draft = self.client.post("/api/projects/one/draft/save", json=body)
+        self.assertEqual(same_draft.status_code, 409)
+        for version, days in ((1, 30), (2, 45), (3, 60)):
+            result = self.ask(f"@v{version} tell me about returns")["turn"]
+            self.assertIn(f"{days} days", result["evidence"][0]["text"])
+        files = self.client.get(f'/api/projects/one/versions/{version_id("one", 3)}/files').json()
+        self.assertEqual({f["path"] for f in files}, {"policies/returns.md", "shipping.txt"})
+        self.assertEqual(self.client.get("/api/projects/one").json()["versions"][0]["note"], body["note"])
+        self.client.post("/api/session/guest")
+        self.assertEqual(self.client.post("/api/projects/one/draft/save", json=body).status_code, 403)
+
+    def test_index_failure_after_save_does_not_create_duplicate_version(self):
+        model = self.indexes.model
+        self.indexes.model = lambda: (_ for _ in ()).throw(RuntimeError("model unavailable"))
+        body = {"base_version_id": version_id("one", 2), "expected_revision": 2,
+                "file_id": file_id("policies/returns.md"), "replacement": V2.replace("45", "50")}
+        saved = self.client.post("/api/projects/one/draft/save", json=body)
+        self.assertEqual(saved.status_code, 201, saved.text)
+        self.assertEqual(saved.json()["index"], "failed")
+        self.indexes.model = model
+        retry = self.client.post(f'/api/projects/one/versions/{version_id("one", 3)}/index')
+        self.assertEqual(retry.json(), {"status": "ready"})
+        self.assertEqual(self.store.get(Actor("owner", True), "one").revision, 3)
 
     def test_insufficient_evidence_and_index_retry(self):
         result = self.ask("@v2 FREE PARKING")["turn"]

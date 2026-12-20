@@ -34,3 +34,11 @@ Run the workspace tests with `.venv/bin/python -m unittest discover -s tests -p 
 Comparisons order snapshots by saved revision and compare adjacent selected versions. Python checks the union of paths to classify file additions, removals and modifications. The source line diff supplies before and after passages, including evidence from the earlier snapshot for a deletion. Retrieval runs separately in each version and helps order changes relevant to the question. File diffs remain visible when generation is disabled. Very large files keep their classification and show that the line preview was shortened.
 
 In the sample fixture, compare v1 and v2. Open the returns diff and inspect the earlier line for the removed exception. The shipping file should be absent from the change list.
+
+## Drafts and saving
+
+Click **Edit this file** in a preview to carry its citation into the editor. When the citation is historical, choose that snapshot as the draft base or open the latest file. The left file tree continues to browse whichever saved version you selected. The draft stays in the browser session while you switch modes or projects. Opening a different file in the same project asks before discarding an unsaved draft.
+
+Review compares the proposed whole snapshot against the latest saved revision, so reverting newer files is visible even when you touched only one file. Saving checks the expected revision on the server and again in the existing storage publish transaction. If the revision changed, the draft stays open for another review. The new ZIP is stored before the index is built. If indexing fails, retry the index for that version without saving another copy. Rebuilding includes all unchanged files because it reads the whole snapshot.
+
+For optional notes, apply `supabase/migrations/004_workspace_version_notes.sql` on a staging copy and set `WORKSPACE_VERSION_NOTES=true` on FastAPI. The additive migration leaves older notes null and keeps the Streamlit publishing RPC available. Verify an existing copy can be opened in both apps before enabling notes on shared storage.
