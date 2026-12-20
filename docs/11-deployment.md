@@ -4,7 +4,9 @@ The production container builds React once and serves the compiled assets and AP
 
 ## Render staging
 
-The [Render Blueprint](../render.yaml) builds the container from `workspace-deployment`, uses `/api/health` for health checks, and reads Render's public URL as the allowed origin. It specifies the paid 2 GB service plan for the embedding model and index cache. Review the plan before creating the service. [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [Render pricing](https://render.com/pricing)
+The [Render Blueprint](../render.yaml) builds the container from `workspace-deployment`, uses `/api/health` for health checks, and reads Render's public URL as the allowed origin. It uses Render Free for staging, with 512 MB RAM and 0.1 CPU. The deployment check runs the production image with those limits and measures the first query and a warm follow-up. [Render compute plans](https://render.com/docs/compute-plans)
+
+Render Free sleeps after 15 minutes without traffic, and waking it can take about a minute. A restart clears temporary projects, conversations and indexes. Saved versions remain in Supabase, and their indexes rebuild on demand. [Render Free limits](https://render.com/docs/free)
 
 1. Create a Blueprint in Render using this repository and the `workspace-deployment` branch. Keep its generated `WORKSPACE_OIDC_SECRET` and enter the Auth0 and Supabase values in Render's environment settings.
 2. Register the exact Render HTTPS URL plus `/auth/callback` in Auth0. For a custom domain set `WORKSPACE_ORIGIN` to its HTTPS origin. Add the new callback before retiring an old one.
