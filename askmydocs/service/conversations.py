@@ -10,11 +10,6 @@ TAG = re.compile(r"(?<![\w@])@v(\d{1,9})(?!\w)", re.IGNORECASE)
 MENTION = re.compile(r"\bversions?\s+(?:v\s*)?(\d{1,9})\b", re.IGNORECASE)
 LIST = re.compile(r"\bversions\s+((?:v?\d{1,9})(?:\s*(?:,|and|&)\s*v?\d{1,9})+)", re.IGNORECASE)
 COMPARISON = re.compile(r"\b(?:compare|differences?|versus|vs)\b|\bwhat (?:has )?changed\b", re.IGNORECASE)
-EDIT = re.compile(
-    r"^\s*(?:(?:@v\d+\s+)+)?(?:please\s+|(?:could|can|would)\s+you\s+)?"
-    r"(?:edit|rewrite|revise|update|change|replace|delete|remove|insert|add)\s+",
-    re.IGNORECASE,
-)
 AMBIGUOUS = re.compile(r"(?<![\w@])@v(?!\d|\w)|\b(?:another|previous|older|earlier) version\b", re.IGNORECASE)
 
 
@@ -27,10 +22,6 @@ class Scope:
     @property
     def minimum(self) -> int:
         return 2 if self.comparison else 1
-
-
-def edit_intent(question: str) -> bool:
-    return bool(EDIT.match(question))
 
 
 def references(question: str) -> list[int]:
@@ -81,11 +72,37 @@ class Pending:
 
 @dataclass
 class Conversation:
-    id: str = field(default_factory=lambda: uuid4().hex)
+    id: str = field(default_factory=lambda: str(uuid4()))
+    title: str = "New chat"
+    revision: int = 0
+    named: bool = False
     default: tuple[str, ...] = ()
     turns: list[dict] = field(default_factory=list)
     pending: Pending | None = None
     last_confirmation: tuple[str, dict] | None = None
+
+    @classmethod
+    def from_row(cls, row):
+        state = row["state"]
+        pending = state.get("pending")
+        return cls(id=row["id"], title=row["title"], revision=row["revision"],
+                   named=state.get("named", False),
+                   default=tuple(state.get("default", ())), turns=state.get("turns", []),
+                   pending=Pending(**pending) if pending else None,
+                   last_confirmation=state.get("last_confirmation"))
+
+    def label(self):
+        return {"id": self.id, "title": self.title, "named": self.named}
+
+    def name_from(self, question):
+        if not self.named and self.title == "New chat":
+            self.title = (" ".join(TAG.sub("", question).split()) or question)[:80]
+            self.named = True
+
+    def state(self):
+        return {"default": self.default, "turns": self.turns, "named": self.named,
+                "pending": vars(self.pending) if self.pending else None,
+                "last_confirmation": self.last_confirmation}
 
     def record(self, turn: dict, scope: tuple[str, ...]):
         if not self.default:
@@ -95,4 +112,4 @@ class Conversation:
         self.pending = None
 
     def summary(self):
-        return {"id": self.id, "default": self.default, "turns": self.turns}
+        return {**self.label(), "default": self.default, "turns": self.turns}

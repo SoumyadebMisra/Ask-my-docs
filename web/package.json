@@ -1,5 +1,5 @@
 {
-  "name": "ask-my-docs-workspace",
+  "name": "doctrail-workspace",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -9,17 +9,10 @@
     "test:browser": "playwright test"
   },
   "dependencies": {
-    "@codemirror/commands": "^6.11.2",
-    "@codemirror/lang-markdown": "^6.5.3",
-    "@codemirror/search": "^6.7.3",
-    "@codemirror/state": "^6.7.6",
-    "codemirror": "^6.0.2",
     "fflate": "^0.8.4",
     "lucide-react": "^0.468.0",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1"
+    "react-dom": "^19.2.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

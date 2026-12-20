@@ -9,10 +9,10 @@ from pydantic import BaseModel, Field
 from requests import RequestException
 from starlette.staticfiles import StaticFiles
 
-from askmydocs.generation import setting
+from askmydocs.settings import workspace_origin
 from askmydocs.limits import LimitReached, consume
 from askmydocs.projects import ProjectConflict, configured_store
-from askmydocs.service.edit_api import register_edit_routes
+from askmydocs.service.file_api import register_file_routes
 from askmydocs.service.identity import Sessions, public_profile, setup_oidc
 from askmydocs.service.query_api import register_query_routes, selected_version
 from askmydocs.service.rag import IndexUnavailable
@@ -24,9 +24,9 @@ class ProjectName(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 
 
-def create_app(*, catalog=None, origin=None, oidc=True, serve_ui=True, indexes=None, generate=None, generate_edit=None):
-    origin = (origin or setting("WORKSPACE_ORIGIN", "http://localhost:5173")).rstrip("/")
-    app = FastAPI(title="Ask My Docs workspace", docs_url=None, redoc_url=None, openapi_url=None)
+def create_app(*, catalog=None, origin=None, oidc=True, serve_ui=True, indexes=None, generate=None):
+    origin = workspace_origin(origin)
+    app = FastAPI(title="DocTrail workspace", docs_url=None, redoc_url=None, openapi_url=None)
     catalog = catalog or Catalog(configured_store())
     sessions = Sessions(secure=origin.startswith("https://"))
     app.state.workspace_sessions = sessions
@@ -85,11 +85,11 @@ def create_app(*, catalog=None, origin=None, oidc=True, serve_ui=True, indexes=N
     @app.get("/api/session")
     def profile(request: Request):
         try:
-            session = sessions.get(request)
+            actor = public_profile(sessions.get(request))
         except HTTPException:
-            return {"actor": None, "auth_enabled": auth_enabled, "storage_enabled": catalog.store is not None}
-        return {"actor": public_profile(session), "auth_enabled": auth_enabled,
-                "storage_enabled": catalog.store is not None}
+            actor = None
+        return {"actor": actor, "auth_enabled": auth_enabled, "storage_enabled": catalog.store is not None,
+                "version_notes_enabled": catalog.version_notes}
 
     @app.post("/api/session/guest")
     def guest(request: Request, response: Response):
@@ -121,6 +121,7 @@ def create_app(*, catalog=None, origin=None, oidc=True, serve_ui=True, indexes=N
                 if temporary is not None:
                     session.temporary = temporary
                     session.conversations.clear()
+                    session.legacy_chat_ids.clear()
                 return project_summary(project)
 
         return await run_in_threadpool(create)
@@ -151,7 +152,7 @@ def create_app(*, catalog=None, origin=None, oidc=True, serve_ui=True, indexes=N
         raise Unavailable("This file does not exist in the selected version.")
 
     indexes = register_query_routes(app, sessions, catalog, indexes=indexes, generate=generate)
-    register_edit_routes(app, sessions, catalog, indexes, generate_edit=generate_edit)
+    register_file_routes(app, sessions, catalog, indexes)
 
     ui = Path(__file__).resolve().parents[2] / "web" / "dist"
     if serve_ui and ui.is_dir():

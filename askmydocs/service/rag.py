@@ -12,9 +12,10 @@ import chromadb
 
 from askmydocs.answering import FALLBACK, cited_answer
 from askmydocs.generation import (
-    generate_answer, generate_gemini_answer, generate_openai_answer, model_choices, setting,
+    generate_answer, generate_gemini_answer, generate_openai_answer, model_choices,
 )
 from askmydocs.service.snapshots import Version, file_id
+from askmydocs.settings import setting
 from askmydocs.vector_store import create_collection, index_chunks, search
 
 LOGGER = logging.getLogger(__name__)
@@ -124,17 +125,17 @@ def citation(version: Version, path: str, text: str, start: int, end: int, *, to
             "text": text, "start_line": start, "end_line": end}
 
 
-def generator(*, editing=False):
+def generator():
     provider = setting("ASK_DOCS_BACKEND", "search")
     if provider == "local":
-        return partial(generate_answer, model=model_choices(provider=provider)[0], cloud=False, editing=editing)
+        return partial(generate_answer, model=model_choices(provider=provider)[0], cloud=False)
     if provider == "gemini":
         key = setting("GEMINI_API_KEY").strip()
-        if key and (not editing or setting("ASK_DOCS_HOSTED_AI_EDITS") == "true"):
-            return partial(generate_gemini_answer, model=model_choices(provider=provider)[0], api_key=key, editing=editing)
-    if provider == "openai" and not editing and (key := setting("OPENAI_API_KEY").strip()):
+        if key:
+            return partial(generate_gemini_answer, model=model_choices(provider=provider)[0], api_key=key)
+    if provider == "openai" and (key := setting("OPENAI_API_KEY").strip()):
         return partial(generate_openai_answer, model=model_choices(provider=provider)[0], api_key=key)
-    if provider == "cloud" and not editing and (key := setting("OLLAMA_API_KEY").strip()):
+    if provider == "cloud" and (key := setting("OLLAMA_API_KEY").strip()):
         return partial(generate_answer, model=model_choices(provider=provider)[0], cloud=True, api_key=key)
     return None
 

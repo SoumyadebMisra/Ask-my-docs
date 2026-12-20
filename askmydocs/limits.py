@@ -4,8 +4,7 @@ from dataclasses import asdict, dataclass
 from threading import Lock
 import time
 
-from askmydocs.auth import require_member
-from askmydocs.generation import setting
+from askmydocs.settings import setting
 
 
 @dataclass(frozen=True)
@@ -30,12 +29,9 @@ def limits_for(actor, operation: str) -> list[Rate]:
     defaults = {
         ("guest", "ask"): (5, 20),
         ("member", "ask"): (15, 100),
-        ("member", "draft"): (3, 20),
         ("guest", "index"): (2, 10),
         ("member", "index"): (4, 20),
     }
-    if operation == "draft":
-        require_member(actor)
     minute, day = defaults[role, operation]
     key = f"{role}:{actor.key}:{operation}"
 

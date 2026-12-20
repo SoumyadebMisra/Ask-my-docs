@@ -52,7 +52,7 @@ def project_summary(project: Project) -> dict:
 def archive_documents(documents: dict[str, str], *, member=True) -> bytes:
     workspace = Workspace(
         ((path, text.encode("utf-8")) for path, text in documents.items()),
-        max_bytes=upload_budget(member=member),
+        max_bytes=upload_budget(member=member), allow_empty=True,
     )
     try:
         return workspace.archive()
@@ -64,7 +64,7 @@ def read_archive(data: bytes, *, member=True) -> dict[str, str]:
     budget = upload_budget(member=member)
     workspace = Workspace(
         zipped_documents(data, max_archive_bytes=MAX_SNAPSHOT_BYTES, max_bytes=budget),
-        max_bytes=budget,
+        max_bytes=budget, allow_empty=True,
     )
     try:
         return {path: workspace.file(path).read_bytes().decode("utf-8") for path in workspace.files()}
@@ -93,6 +93,10 @@ class TemporaryProject:
 class Catalog:
     def __init__(self, store: ProjectStore | None = None):
         self.store = store
+
+    @property
+    def version_notes(self) -> bool:
+        return self.store is not None and self.store.version_notes
 
     def projects(self, actor: Actor, temporary: TemporaryProject | None) -> list[Project]:
         if actor.member:

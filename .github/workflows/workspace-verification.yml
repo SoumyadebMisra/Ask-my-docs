@@ -2,13 +2,15 @@ name: Workspace verification
 
 on:
   push:
-    branches: [versioned-workspace]
+    branches: [versioned-workspace, workspace-deployment]
   pull_request:
     paths:
       - 'askmydocs/**'
       - 'tests/**'
       - 'web/**'
-      - 'requirements*.txt'
+      - 'requirements.txt'
+      - 'Dockerfile'
+      - 'scripts/smoke_workspace.py'
       - '.github/workflows/workspace-verification.yml'
 
 concurrency:
@@ -28,7 +30,7 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: requirements*.txt
+          cache-dependency-path: requirements.txt
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -37,7 +39,7 @@ jobs:
       - name: Python tests
         run: |
           python -m venv .venv
-          .venv/bin/python -m pip install -r requirements-workspace.txt
+          .venv/bin/python -m pip install -r requirements.txt
           .venv/bin/python -m unittest discover -s tests -v
       - name: Browser acceptance tests
         working-directory: web
@@ -53,3 +55,26 @@ jobs:
           name: workspace-browser-results
           path: web/test-results
           if-no-files-found: ignore
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build deployment image
+        run: docker build -t doctrail:smoke .
+      - name: Smoke test with Render Free limits
+        run: |
+          docker run --detach --name workspace-smoke --memory 512m --memory-swap 512m --cpus 0.1 \
+            --publish 127.0.0.1:18080:10000 \
+            --env PORT=10000 --env WEB_CONCURRENCY=2 --env WORKSPACE_ORIGIN=http://127.0.0.1:18080 \
+            --env OMP_NUM_THREADS=1 --env MKL_NUM_THREADS=1 --env TOKENIZERS_PARALLELISM=false \
+            doctrail:smoke
+          python3 scripts/smoke_workspace.py http://127.0.0.1:18080
+          docker stats --no-stream --format '{{.MemUsage}}' workspace-smoke
+          docker exec workspace-smoke cat /sys/fs/cgroup/memory.peak
+      - name: Report container logs
+        if: always()
+        run: |
+          docker logs workspace-smoke || true
+          docker inspect --format 'OOM killed: {{.State.OOMKilled}}' workspace-smoke || true

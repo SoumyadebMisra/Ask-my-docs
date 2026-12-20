@@ -1,8 +1,7 @@
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
-from askmydocs.auth import Actor
-from askmydocs.limits import ProcessCounters, Rate, limits_for
+from askmydocs.limits import ProcessCounters, Rate
 
 
 class RateLimitTests(unittest.TestCase):
@@ -19,7 +18,3 @@ class RateLimitTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=8) as pool:
             results = list(pool.map(lambda _: counters.take([Rate("member", 60, 3)], now=0), range(10)))
         self.assertEqual(results.count(0), 3)
-
-    def test_guest_cannot_request_an_ai_edit(self):
-        with self.assertRaises(PermissionError):
-            limits_for(Actor("guest", member=False), "draft")

@@ -1,5 +1,5 @@
 # 02 Package structure
 
-`app.py` starts Streamlit. `askmydocs.ui` renders the app and coordinates requests. The other package modules handle the source workspace, ingestion, vector search, answer formatting, and model providers. The standalone retrieval demo remains at the root.
+`web/src` contains the React workspace. `askmydocs/service/api.py` starts FastAPI and serves the compiled frontend. The service modules handle identity, version selection, retrieval, comparison, and editing. The shared Python modules handle source files, Chroma, model adapters, and private snapshot storage.
 
-Run `.venv/bin/python -m unittest discover -s tests -v`. Provider smoke tests still start with `.venv/bin/python -m generation --help`.
+Run `.venv/bin/python -m unittest discover -s tests -v`. The standalone retrieval demo and provider smoke test remain at the repository root.

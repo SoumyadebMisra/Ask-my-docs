@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowUp, GitBranch, MessageSquare, Plus, SlidersHorizontal } from "lucide-react";
-import { api, ApiError, post, projectPath, versionPath, type Change, type Citation, type Conversation, type EditHandoff, type Picker, type QueryResult, type Turn, type Version } from "./api";
+import { ArrowUp, GitBranch, MessageSquare, SlidersHorizontal } from "lucide-react";
+import { api, ApiError, post, conversationPath, versionPath, type Change, type Citation, type Conversation, type Picker, type QueryResult, type Turn, type Version } from "./api";
 
 type Selection = Pick<Picker, "versions" | "selected" | "minimum" | "reason"> & { pending_id?: string; question?: string };
 
@@ -81,10 +81,12 @@ function Answer({ turn, cite, persist }: { turn: Turn; cite: (item: Citation) =>
 
 export type QueryAction = { id: number; versions: Version[]; compare: boolean };
 
-export function Query({ project, versions, cite, action, visible, edit }: {
-  project: string; versions: Version[]; cite: (item: Citation) => void; action?: QueryAction; visible: boolean; edit: (handoff: EditHandoff) => void;
+export function Query({ project, chatId, versions, cite, action, updateTitle }: {
+  project: string; chatId: string; versions: Version[]; cite: (item: Citation) => void; action?: QueryAction;
+  updateTitle: (title: string) => void;
 }) {
-  const root = projectPath(project) + "/conversation";
+  const root = conversationPath(project, chatId);
+  const route = (suffix: string) => conversationPath(project, chatId, suffix);
   const [conversation, setConversation] = useState<Conversation>();
   const [selection, setSelection] = useState<Selection>();
   const [question, setQuestion] = useState("");
@@ -106,12 +108,12 @@ export function Query({ project, versions, cite, action, visible, edit }: {
   }, [root]);
 
   useEffect(() => {
-    if (visible && transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
-  }, [conversation?.turns.length, visible]);
+    if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
+  }, [conversation?.turns.length]);
 
   function accept(result: QueryResult) {
+    updateTitle(result.chat_title);
     if (result.kind === "selection") { setSelection(result); return; }
-    if (result.kind === "edit") { edit(result); setQuestion(""); setSelection(undefined); return; }
     setConversation(current => current && { ...current, default: result.default, turns: [...current.turns.filter(t => t.id !== result.turn.id), result.turn] });
     setQuestion(""); setSelection(undefined);
   }
@@ -125,17 +127,17 @@ export function Query({ project, versions, cite, action, visible, edit }: {
   async function send(text = question) {
     if (!text.trim() || busy || !conversation) return;
     setSuggesting(false);
-    await request(async () => accept(await api<QueryResult>(root + "/query", post({ question: text }))));
+    await request(async () => accept(await api<QueryResult>(route("/query"), post({ question: text }))));
   }
 
   async function setScope(ids: string[]) {
-    const result = await api<{ default: string[] }>(root + "/scope", post({ version_ids: ids }));
+    const result = await api<{ default: string[] }>(route("/scope"), post({ version_ids: ids }));
     setConversation(current => current && { ...current, default: result.default });
     setSelection(undefined);
   }
 
   useEffect(() => {
-    if (!visible || !conversation || !action || action.id === handled.current) return;
+    if (!conversation || !action || action.id === handled.current) return;
     handled.current = action.id;
     if (action.compare) {
       const comparison = action.versions.map(v => "@" + v.label).join(" ") + " What changed between these versions?";
@@ -147,15 +149,15 @@ export function Query({ project, versions, cite, action, visible, edit }: {
     }
     // A save confirmation is consumed once when this conversation is ready.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [action, conversation, visible]);
+  }, [action, conversation]);
 
   function retryIndex() {
     if (!(problem instanceof ApiError) || !problem.versionId) return;
     const failed = problem.versionId;
     void request(async () => {
       await api(versionPath(project, failed) + "/index", post());
-      if (selection?.pending_id) accept(await api<QueryResult>(root + "/pending/" + selection.pending_id, post({ version_ids: selection.selected })));
-      else if (question.trim()) accept(await api<QueryResult>(root + "/query", post({ question })));
+      if (selection?.pending_id) accept(await api<QueryResult>(route("/pending/" + selection.pending_id), post({ version_ids: selection.selected })));
+      else if (question.trim()) accept(await api<QueryResult>(route("/query"), post({ question })));
     });
   }
 
@@ -181,10 +183,8 @@ export function Query({ project, versions, cite, action, visible, edit }: {
     else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
   }
 
-  return <div className="query" hidden={!visible}>
-    <div className="chat-head"><h1>Project chat</h1><button className="quiet" disabled={busy || !conversation} onClick={() => request(async () => {
-      setConversation(await api<Conversation>(root + "/reset", post())); setQuestion(""); setSelection(undefined);
-    })}><Plus size={16} /> New chat</button></div>
+  return <div className="query">
+    <div className="chat-head"><h1>Project chat</h1></div>
     <div className="transcript" ref={transcript} role="log" aria-label="Conversation">
       {!conversation?.turns.length && <div className="empty"><span className="empty-icon"><MessageSquare size={24} /></span><h2>What do you want to verify?</h2><p>Ask a question or type @ to select a saved version.</p></div>}
       {conversation?.turns.map(turn => <Answer key={turn.id} turn={turn} cite={cite} persist={ids => { void request(() => setScope(ids)); }} />)}
@@ -209,11 +209,11 @@ export function Query({ project, versions, cite, action, visible, edit }: {
         </ul>}
       </form>
     </div>
-    {visible && selection && <VersionPicker selection={selection} busy={busy} problem={problem}
+    {selection && <VersionPicker selection={selection} busy={busy} problem={problem}
       retry={problem instanceof ApiError && problem.versionId ? retryIndex : undefined}
       close={() => { setSelection(undefined); setProblem(undefined); }} confirm={ids => request(async () => {
       if (selection.pending_id) {
-        const pendingPath = root + "/pending/" + selection.pending_id;
+        const pendingPath = route("/pending/" + selection.pending_id);
         setSelection({ ...selection, selected: ids });
         accept(await api<QueryResult>(pendingPath, post({ version_ids: ids })));
       } else await setScope(ids);

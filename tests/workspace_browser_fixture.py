@@ -29,14 +29,9 @@ def answer(prompt):
     return "I couldn't find that in the documents."
 
 
-def propose(prompt):
-    data = json.loads(prompt.split("Editor input:\n", 1)[1])
-    return json.dumps({"replacement": data["contents"].replace("45 days", "60 days")})
-
-
 app = create_app(
     catalog=Catalog(CopiedStore()), origin=ORIGIN, oidc=False, serve_ui=False,
-    indexes=Indexes(model=FixtureModel), generate=lambda: answer, generate_edit=lambda: propose,
+    indexes=Indexes(model=FixtureModel), generate=lambda: answer,
 )
 
 

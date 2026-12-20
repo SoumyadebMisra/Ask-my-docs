@@ -1,5 +1,5 @@
 export type Actor = { member: boolean; name: string; picture: string };
-export type Session = { actor: Actor | null; auth_enabled: boolean; storage_enabled: boolean };
+export type Session = { actor: Actor | null; auth_enabled: boolean; storage_enabled: boolean; version_notes_enabled: boolean };
 export type Project = { id: string; name: string; expires_at: string; revision: number };
 export type Version = { id: string; number: number; label: string; published_at: string; note?: string };
 export type Catalog = { project: Project; versions: Version[] };
@@ -45,6 +45,9 @@ export type Picker = {
   kind: "selection"; pending_id: string; question: string; minimum: number;
   selected: string[]; reason: string; versions: Version[];
 };
-export type EditHandoff = { kind: "edit"; instruction: string; reference_ids: string[] };
-export type QueryResult = Picker | EditHandoff | { kind: "answer"; turn: Turn; default: string[] };
+export type QueryResult = (Picker | { kind: "answer"; turn: Turn; default: string[] }) & { chat_title: string };
+export type Chat = { id: string; title: string; named?: boolean | null };
+export const chatsPath = (project: string) => projectPath(project) + "/chats";
+export const conversationPath = (project: string, chat: string, suffix = "") =>
+  projectPath(project) + "/conversation" + suffix + "?chat_id=" + encodeURIComponent(chat);
 export type Conversation = { id: string; default: string[]; turns: Turn[]; pending?: Picker | null };
