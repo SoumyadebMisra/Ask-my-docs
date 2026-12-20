@@ -1,19 +1,19 @@
 # Versioned workspace
 
-The React app calls FastAPI on the same origin. It opens the same private ZIPs as Streamlit through the existing ownership checks. This lets you try the workspace on a separate URL without changing the public Streamlit deployment or copying every file into a new database.
+The React app calls FastAPI on the same origin. The workspace opens private ZIP snapshots through the existing ownership checks. Existing snapshot IDs, owner keys and file paths are preserved.
 
 ## Run the workspace
 
 From the repository root, install the additional dependencies and start the API.
 
 ```sh
-.venv/bin/python -m pip install -r requirements-workspace.txt
-.venv/bin/python -m uvicorn askmydocs.service.api:app --host 127.0.0.1 --port 8000
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m uvicorn askmydocs.service.api:app --env-file .env --host 127.0.0.1 --port 8000
 ```
 
-In another terminal, run `npm --prefix web ci` and `npm --prefix web run dev`. Open `http://localhost:5173`. The development server proxies API and Auth0 routes to FastAPI. The Streamlit entry point remains `app.py`.
+In another terminal, run `npm --prefix web ci` and `npm --prefix web run dev`. Open `http://localhost:5173`. The development server proxies API and Auth0 routes to FastAPI. Copy `.env.example` to `.env` before first launch.
 
-Use the existing Auth0 client and add `http://localhost:5173/auth/callback` as an allowed callback. Authorize new deployment origins explicitly. The API accepts the existing local Auth0 configuration in Streamlit secrets, or `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, and `AUTH0_CLIENT_SECRET` on the server. Auth0 issues the verified issuer and subject used to find existing projects. The workspace keeps its own session cookie, so signing into one UI does not automatically sign into the other.
+Use the existing Auth0 client and add `http://localhost:5173/auth/callback` as an allowed callback. Authorize new deployment origins explicitly. Set `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, and `AUTH0_CLIENT_SECRET` on the server. Auth0 issues the verified issuer and subject used to find existing projects.
 
 For saved projects, set the existing `SUPABASE_URL` and `SUPABASE_SECRET_KEY` on the API server. A guest can import a temporary project without these settings. The API uses the existing upload and storage budgets. Guest projects and workspace conversations live in a bounded server session. Private sources and account sessions stay on the application origin.
 
@@ -41,7 +41,7 @@ Click **Edit this file** in a preview to carry its citation into the editor. Whe
 
 Review compares the proposed whole snapshot against the latest saved revision, so reverting newer files is visible even when you touched only one file. Saving checks the expected revision on the server and again in the existing storage publish transaction. If the revision changed, the draft stays open for another review. The new ZIP is stored before the index is built. If indexing fails, retry the index for that version without saving another copy. Rebuilding includes all unchanged files because it reads the whole snapshot.
 
-For optional notes, apply `supabase/migrations/004_workspace_version_notes.sql` on a staging copy and set `WORKSPACE_VERSION_NOTES=true` on FastAPI. The additive migration leaves older notes null and keeps the Streamlit publishing RPC available. Verify an existing copy can be opened in both apps before enabling notes on shared storage.
+For optional notes, apply `supabase/migrations/004_workspace_version_notes.sql` on a staging copy and set `WORKSPACE_VERSION_NOTES=true` on FastAPI. The additive migration leaves older notes null and keeps the original publishing RPC available. Verify an existing copy can be opened before enabling notes on shared storage.
 
 ## Edit requests in chat
 
@@ -53,16 +53,7 @@ For local AI editing use `ASK_DOCS_BACKEND=local` with Ollama on localhost. For 
 
 ## Staging and the public cutover
 
-Build with `docker build -f Dockerfile.workspace -t ask-my-docs-workspace .`. Run the image with your staging environment on port 8000. It serves the React build and FastAPI from one origin. Only the server receives the model provider and storage credentials.
-
-Use a single API worker for this first deployment. Sessions, temporary uploads, conversation scope and the Chroma cache are process-local. A restart clears those, while saved project ZIPs and the version catalog remain in Supabase. The API rebuilds indexes from snapshots. An instance must have room for the CPU embedding model and its cache. Confirm memory usage while indexing the largest supported upload in staging.
-
-Before connecting the workspace to a shared store:
-
-1. Copy a disposable set of existing project catalog rows and ZIPs to a separate staging Supabase project, preserving project IDs, owner keys, object paths, and revision numbers. Use migrations 001 through 003 there if the target does not have them yet. Apply 004 and optionally enable `WORKSPACE_VERSION_NOTES=true`. Keep the cleanup function scheduled in the correct environment.
-2. Set `WORKSPACE_ORIGIN` to the staging HTTPS URL and `WORKSPACE_OIDC_SECRET` to a new random secret. Set Auth0 and Supabase settings on the server. Add the exact staging `/auth/callback` URL in Auth0. Reuse the same Auth0 tenant and connections so existing issuer and subject keys still match.
-3. Run the smoke scenario with two authorized accounts and a guest. Confirm the v1 and v2 copies match Streamlit, Google and password sign-in open the correct account, and the guest cannot save. Save a disposable v3 and verify the original two source links still open. Check refresh behavior, index retry, and mobile navigation. Serve through HTTPS with a request body limit of 13 MiB.
-4. Keep the public Streamlit app pointed at its existing branch and entry point during verification. Switch traffic only after staging passes. To roll back, route visitors back to Streamlit. Its RPC and version history remain compatible with snapshots produced by this workspace.
+Use the [deployment guide](11-deployment.md) to build and host the React and FastAPI container. Verify copied snapshots, ownership, and the complete edit-to-save path in staging before changing the public URL.
 
 Browser regression tests use a loopback-only fixture app, disposable snapshots and a deterministic model. They never contact Auth0 or write to Supabase. Build the client, install the Playwright browser and run:
 

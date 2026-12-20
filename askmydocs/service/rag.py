@@ -12,9 +12,10 @@ import chromadb
 
 from askmydocs.answering import FALLBACK, cited_answer
 from askmydocs.generation import (
-    generate_answer, generate_gemini_answer, generate_openai_answer, model_choices, setting,
+    generate_answer, generate_gemini_answer, generate_openai_answer, model_choices,
 )
 from askmydocs.service.snapshots import Version, file_id
+from askmydocs.settings import setting
 from askmydocs.vector_store import create_collection, index_chunks, search
 
 LOGGER = logging.getLogger(__name__)

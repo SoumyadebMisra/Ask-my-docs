@@ -2,20 +2,18 @@
 
 from collections import OrderedDict
 from dataclasses import dataclass, field
+import re
 from secrets import token_urlsafe
 from threading import Lock
 from time import time
-from urllib.parse import urlsplit
 
 from authlib.integrations.starlette_client import OAuth, OAuthError
 from fastapi import HTTPException, Request
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import RedirectResponse
-from streamlit import secrets
-from streamlit.errors import StreamlitSecretNotFoundError
 
 from askmydocs.auth import Actor, account
-from askmydocs.generation import setting
+from askmydocs.settings import setting
 from askmydocs.service.snapshots import TemporaryProject
 
 
@@ -80,18 +78,16 @@ def public_profile(session: Session) -> dict:
 
 
 def setup_oidc(app, sessions: Sessions, origin: str) -> bool:
-    try:
-        config = secrets.get("auth", {})
-    except StreamlitSecretNotFoundError:
-        config = {}
     domain = setting("AUTH0_DOMAIN").strip()
-    metadata = f"https://{domain}/.well-known/openid-configuration" if domain else config.get("server_metadata_url")
-    client_id = setting("AUTH0_CLIENT_ID") or config.get("client_id")
-    client_secret = setting("AUTH0_CLIENT_SECRET") or config.get("client_secret")
-    if not all((metadata, client_id, client_secret)):
+    client_id = setting("AUTH0_CLIENT_ID").strip()
+    client_secret = setting("AUTH0_CLIENT_SECRET").strip()
+    if not any((domain, client_id, client_secret)):
         return False
-    if not isinstance(metadata, str) or urlsplit(metadata).scheme != "https":
-        raise ValueError("Auth0 discovery must use HTTPS.")
+    if not all((domain, client_id, client_secret)):
+        raise ValueError("Set AUTH0_DOMAIN, AUTH0_CLIENT_ID and AUTH0_CLIENT_SECRET together.")
+    if not re.fullmatch(r"[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)+", domain):
+        raise ValueError("Set AUTH0_DOMAIN to the Auth0 hostname.")
+    metadata = f"https://{domain}/.well-known/openid-configuration"
     state_key = setting("WORKSPACE_OIDC_SECRET")
     if sessions.secure and not state_key:
         raise ValueError("Set WORKSPACE_OIDC_SECRET for the hosted workspace.")

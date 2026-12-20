@@ -1,5 +1,5 @@
 # 03 Manual and AI file edits
 
-Manual and AI editing share a draft, a unified diff, and an explicit Apply button. The AI editor receives one file with an editor-specific prompt and must return replacement text in JSON. It has no file tools. Applying a valid draft updates one file and refreshes its search chunks. The ZIP export uses current workspace files.
+Open a file in Edit mode or select **Edit this file** from a citation. For an earlier version, confirm the version to use as the draft base. Manual edits and applied AI proposals update the draft. **Review save** shows the files that would change. **Save as vN** publishes a new snapshot and builds its search index.
 
-For local development set `ASK_DOCS_DEV_EDIT=true`, run Streamlit on localhost, select a file, and choose **Edit file**. Select Local Ollama to try AI edits.
+Use [the workspace guide](10-workspace.md#drafts-and-saving) to verify draft edits, historical changes and index retries.

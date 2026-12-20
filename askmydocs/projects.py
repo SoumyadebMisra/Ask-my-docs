@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 import requests
 
 from askmydocs.auth import Actor, require_member
-from askmydocs.generation import setting
+from askmydocs.settings import setting
 from askmydocs.uploads import MAX_BYTES
 
 LOGGER = logging.getLogger(__name__)
@@ -188,4 +188,8 @@ class ProjectStore:
 
 def configured_store() -> ProjectStore | None:
     url, key = setting("SUPABASE_URL").strip(), setting("SUPABASE_SECRET_KEY").strip()
-    return ProjectStore(url, key, version_notes=setting("WORKSPACE_VERSION_NOTES") == "true") if url and key else None
+    if not url and not key:
+        return None
+    if not url or not key:
+        raise ValueError("Set SUPABASE_URL and SUPABASE_SECRET_KEY together.")
+    return ProjectStore(url, key, version_notes=setting("WORKSPACE_VERSION_NOTES") == "true")

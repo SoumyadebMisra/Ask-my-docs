@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: ask-my-docs-staging
+    branch: workspace-deployment
+    runtime: docker
+    dockerfilePath: ./Dockerfile.workspace
+    plan: 1c-2g
+    autoDeployTrigger: checksPass
+    healthCheckPath: /api/health
+    envVars:
+      - key: ASK_DOCS_BACKEND
+        value: search
+      - key: WORKSPACE_OIDC_SECRET
+        generateValue: true
+      - key: AUTH0_DOMAIN
+        sync: false
+      - key: AUTH0_CLIENT_ID
+        sync: false
+      - key: AUTH0_CLIENT_SECRET
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false

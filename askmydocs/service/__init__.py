@@ -1,1 +1,1 @@
-"""FastAPI workspace. The root Streamlit app uses its existing entry point."""
+"""FastAPI application for the React document workspace."""

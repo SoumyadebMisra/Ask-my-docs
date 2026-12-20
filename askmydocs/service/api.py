@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from requests import RequestException
 from starlette.staticfiles import StaticFiles
 
-from askmydocs.generation import setting
+from askmydocs.settings import workspace_origin
 from askmydocs.limits import LimitReached, consume
 from askmydocs.projects import ProjectConflict, configured_store
 from askmydocs.service.edit_api import register_edit_routes
@@ -25,7 +25,7 @@ class ProjectName(BaseModel):
 
 
 def create_app(*, catalog=None, origin=None, oidc=True, serve_ui=True, indexes=None, generate=None, generate_edit=None):
-    origin = (origin or setting("WORKSPACE_ORIGIN", "http://localhost:5173")).rstrip("/")
+    origin = workspace_origin(origin)
     app = FastAPI(title="Ask My Docs workspace", docs_url=None, redoc_url=None, openapi_url=None)
     catalog = catalog or Catalog(configured_store())
     sessions = Sessions(secure=origin.startswith("https://"))

@@ -1,14 +1,12 @@
 """Server-side answer providers and a cloud smoke test."""
 
 import argparse
-import os
 
 from httpx import TransportError
 from ollama import Client, ResponseError
 from openai import APIConnectionError, APIStatusError, OpenAI
 import requests
-from streamlit import secrets
-from streamlit.errors import StreamlitSecretNotFoundError
+from askmydocs.settings import setting
 
 CLOUD_MODELS = ("glm-5.3-flash", "gpt-oss:20b", "gemma4:31b")
 LOCAL_MODELS = ("llama3", "mistral", "gpt-oss:20b", "gpt-oss:120b")
@@ -20,15 +18,6 @@ EDIT_FORMAT = {
     "required": ["replacement"],
     "additionalProperties": False,
 }
-
-
-def setting(name: str, default: str = "") -> str:
-    if name in os.environ:
-        return os.environ[name]
-    try:
-        return secrets.get(name, default)
-    except StreamlitSecretNotFoundError:
-        return default
 
 
 def model_choices(*, provider: str) -> tuple[str, ...]:
@@ -147,7 +136,7 @@ def main() -> None:
     }[args.provider]
     key = setting(key_name).strip()
     if not key:
-        raise SystemExit(f"{key_name} is missing from the environment and Streamlit secrets.")
+        raise SystemExit(f"{key_name} is missing from the server environment.")
     models = model_choices(provider=provider)
     model = args.model or models[0]
     if provider == "gemini" and model not in models:

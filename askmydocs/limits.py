@@ -5,7 +5,7 @@ from threading import Lock
 import time
 
 from askmydocs.auth import require_member
-from askmydocs.generation import setting
+from askmydocs.settings import setting
 
 
 @dataclass(frozen=True)
