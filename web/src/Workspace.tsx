@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BookOpen, FileText, FolderClosed, GitBranch, History, LogOut, MessageSquare, Pencil, Plus, SunMoon } from "lucide-react";
+import { Query } from "./Query";
 import { zipSync } from "fflate";
-import { api, post, projectPath, versionPath, type Actor, type Catalog, type Document, type FileRef, type Project, type Session, type Version } from "./api";
+import { api, post, projectPath, versionPath, type Actor, type Citation, type Catalog, type Document, type FileRef, type Project, type Session, type Version } from "./api";
 
 export const errorText = (error: unknown) => error instanceof Error ? error.message : "Something went wrong.";
 
@@ -33,17 +34,22 @@ function makeTree(files: FileRef[]): Folder {
 
 function FileTree({ tree, active, open }: { tree: Folder; active?: string; open: (file: FileRef) => void }) {
   return <ul className="tree">
-    {[...tree.folders].map(([name, node]) => <li key={name}><details open><summary><FolderClosed size={15} /> {name}</summary><FileTree tree={node} active={active} open={open} /></details></li>)}
+    {[...tree.folders].map(([name, node]) => <li key={name}><details open><summary><FolderClosed size={15} /> {name}</summary><FileTree tree={node} active={active} open={file => void open(file)} /></details></li>)}
     {tree.files.map(file => <li key={file.id}><button type="button" aria-current={file.id === active || undefined} onClick={() => open(file)}><FileText size={15} /><span>{file.path.split("/").at(-1)}</span></button></li>)}
   </ul>;
 }
 
 export function lines(text: string) { return text.split(/\r\n|\n|\r/); }
 
-export function Preview({ document, close }: { document: Document; close: () => void }) {
+export function Preview({ document, citation, close }: { document: Document; citation?: Citation; close: () => void }) {
+  const highlighted = useRef<HTMLSpanElement>(null);
+  useEffect(() => { highlighted.current?.scrollIntoView({ block: "nearest" }); }, [document, citation]);
   return <aside className="preview" aria-label="File preview">
     <div className="panel-heading"><div><span className="chip">{document.version.label}</span><h2>{document.path}</h2></div><button className="quiet" onClick={close} aria-label="Close preview">×</button></div>
-    <pre className="source">{lines(document.text).map((line, index) => <span key={index}><i>{index + 1}</i>{line || " "}</span>)}</pre>
+    <pre className="source">{lines(document.text).map((line, index) => {
+      const selected = citation && index + 1 >= citation.start_line && index + 1 <= citation.end_line;
+      return <span key={index} ref={citation?.start_line === index + 1 ? highlighted : null} className={selected ? "highlight" : undefined}><i>{index + 1}</i>{line || " "}</span>;
+    })}</pre>
   </aside>;
 }
 
@@ -55,6 +61,9 @@ export function Workspace() {
   const [version, setVersion] = useState<Version>();
   const [files, setFiles] = useState<FileRef[]>([]);
   const [document, setDocument] = useState<Document>();
+  const [citation, setCitation] = useState<Citation>();
+  const activeProject = useRef(projectId);
+  activeProject.current = projectId;
   const [mode, setMode] = useState<"Query" | "Edit">("Query");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -106,11 +115,14 @@ export function Workspace() {
     finally { setBusy(false); }
   }
 
-  async function open(file: FileRef) {
-    if (!version) return;
+  async function open(file: FileRef, evidence?: Citation) {
+    const snapshot = evidence?.version_id || version?.id;
+    if (!snapshot) return;
     setError("");
-    try { setDocument(await api<Document>(versionPath(projectId, version.id) + "/files/" + file.id)); }
-    catch (e) { setError(errorText(e)); }
+    try {
+      const source = await api<Document>(versionPath(projectId, snapshot) + "/files/" + file.id);
+      if (activeProject.current === projectId) { setDocument(source); setCitation(evidence); }
+    } catch (e) { if (activeProject.current === projectId) setError(errorText(e)); }
   }
 
   async function upload(form: HTMLFormElement) {
@@ -167,21 +179,21 @@ export function Workspace() {
           <button className="primary" disabled={busy}>{busy ? "Importing…" : "Import"}</button>
         </form>}
         {version && <p className="sidebar-note">Browsing {version.label}</p>}
-        {files.length > 0 ? <FileTree tree={makeTree(files)} active={document?.id} open={open} /> : <p className="sidebar-note">No files open.</p>}
+        {files.length > 0 ? <FileTree tree={makeTree(files)} active={document?.id} open={file => void open(file)} /> : <p className="sidebar-note">No files open.</p>}
         <div className="panel-heading history-heading"><h2><History size={16} /> Version history</h2></div>
         <ul className="versions">{catalog?.versions.map(item => <li key={item.id}>
           <button aria-current={version?.id === item.id || undefined} onClick={() => { setVersion(item); setDocument(undefined); }}><span className="chip">{item.label}</span><time dateTime={item.published_at}>{new Date(item.published_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</time>{item.note && <small>{item.note}</small>}</button>
         </li>)}</ul>
       </aside>
       <main className="canvas" aria-busy={loading}>
-        <div className="empty">
+        {catalog && mode === "Query" ? <Query key={projectId} project={projectId} versions={catalog.versions} cite={item => void open({ id: item.file_id, path: item.path }, item)} /> : <div className="empty">
           <span className="empty-icon">{mode === "Query" ? <MessageSquare size={25} /> : <Pencil size={25} />}</span>
           <h1>{loading ? "Opening project…" : mode === "Query" ? "Ask about your documents" : "Choose a file"}</h1>
           <p>{catalog ? "Browse the file tree and version history to open the source." : "Import a folder or ZIP of Markdown and text files to start."}</p>
           {!catalog && <button className="primary" onClick={() => setImporting(true)}><Plus size={17} /> Import project</button>}
-        </div>
+        </div>}
       </main>
-      {document && <Preview document={document} close={() => setDocument(undefined)} />}
+      {document && <Preview document={document} citation={citation} close={() => setDocument(undefined)} />}
     </div>
   </div>;
 }

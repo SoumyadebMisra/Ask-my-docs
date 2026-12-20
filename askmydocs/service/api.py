@@ -13,6 +13,8 @@ from askmydocs.generation import setting
 from askmydocs.limits import LimitReached, consume
 from askmydocs.projects import configured_store
 from askmydocs.service.identity import Sessions, public_profile, setup_oidc
+from askmydocs.service.query_api import register_query_routes, selected_version
+from askmydocs.service.rag import IndexUnavailable
 from askmydocs.service.snapshots import Catalog, Unavailable, file_id, project_summary, version_summary
 from askmydocs.uploads import check_upload_size, upload_budget
 
@@ -21,18 +23,12 @@ class ProjectName(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 
 
-def selected_version(versions, snapshot_id: str):
-    version = next((item for item in versions if item.id == snapshot_id), None)
-    if version is None:
-        raise Unavailable("This saved version is unavailable or has expired.")
-    return version
-
-
-def create_app(*, catalog=None, origin=None, oidc=True, serve_ui=True):
+def create_app(*, catalog=None, origin=None, oidc=True, serve_ui=True, indexes=None, generate=None):
     origin = (origin or setting("WORKSPACE_ORIGIN", "http://localhost:5173")).rstrip("/")
     app = FastAPI(title="Ask My Docs workspace", docs_url=None, redoc_url=None, openapi_url=None)
     catalog = catalog or Catalog(configured_store())
     sessions = Sessions(secure=origin.startswith("https://"))
+    app.state.workspace_sessions = sessions
     auth_enabled = setup_oidc(app, sessions, origin) if oidc else False
 
     @app.middleware("http")
@@ -66,6 +62,10 @@ def create_app(*, catalog=None, origin=None, oidc=True, serve_ui=True):
     @app.exception_handler(RequestException)
     def storage_failed(_request, _error):
         return JSONResponse({"detail": "Project storage is unavailable. Try again."}, 503)
+
+    @app.exception_handler(IndexUnavailable)
+    def index_failed(_request, error):
+        return JSONResponse({"detail": str(error), "version_id": error.version.id}, 503)
 
     @app.exception_handler(LimitReached)
     def limited(_request, error):
@@ -142,6 +142,8 @@ def create_app(*, catalog=None, origin=None, oidc=True, serve_ui=True):
             if file_id(path) == source_id:
                 return {"id": source_id, "path": path, "text": text, "version": version_summary(version)}
         raise Unavailable("This file does not exist in the selected version.")
+
+    register_query_routes(app, sessions, catalog, indexes=indexes, generate=generate)
 
     ui = Path(__file__).resolve().parents[2] / "web" / "dist"
     if serve_ui and ui.is_dir():
