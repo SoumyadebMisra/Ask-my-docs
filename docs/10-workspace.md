@@ -31,11 +31,11 @@ Run the workspace tests with `.venv/bin/python -m unittest discover -s tests -p 
 
 ## Chat history
 
-**New chat** creates a separate conversation. The **Chats** list below the file tree opens previous conversations and shows the count for the current project. Each chat keeps its own selected versions, latest 30 question-and-answer turns, and any pending version choice. The first question names the chat. At 10 chats, the server rejects another creation and leaves the current chat open.
+**New chat** creates a separate conversation. The **Chats** list below the file tree opens previous conversations and shows the count for the current project. Each chat keeps its own selected versions, latest 30 question-and-answer turns, and any pending version choice. The first question names the chat. Use the three-dot menu to rename a chat or delete it after confirming. At 10 chats, the server rejects another creation and leaves the current chat open. Deleting a chat frees a slot.
 
-Chats for signed-in members live in Supabase and share the saved project's expiry. Guest chats last for the temporary session. Apply `supabase/migrations/005_workspace_chats.sql` to the target Supabase database before deploying this version of the app. The migration creates a private table, a server-only function that enforces the limit across browser sessions, and a foreign key that removes chats with the project.
+Chats for signed-in members live in Supabase and share the saved project's expiry. Guest chats last for the temporary session. Apply `supabase/migrations/005_workspace_chats.sql` to the target Supabase database before deploying this version of the app. The migration creates a private table, a server-only function that enforces the limit across browser sessions, and a foreign key that removes chats with the project. Apply `supabase/migrations/006_chat_deletion.sql` to grant chat deletion to the FastAPI server role.
 
-Verify that opening another chat leaves the first chat intact, reloading preserves the signed-in history, and an eleventh chat shows an error. Chat data from earlier releases lived in application memory and cannot be recovered after that process ends.
+Verify that opening another chat leaves the first chat intact, reloading preserves the signed-in history, and an eleventh chat shows an error. Rename a chat and reopen it to verify its messages are still there. Delete a chat, then create one to verify the slot was freed. Chat data from earlier releases lived in application memory and cannot be recovered after that process ends.
 
 ## Comparison
 

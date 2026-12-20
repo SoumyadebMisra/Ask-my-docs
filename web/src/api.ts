@@ -46,7 +46,7 @@ export type Picker = {
   selected: string[]; reason: string; versions: Version[];
 };
 export type QueryResult = (Picker | { kind: "answer"; turn: Turn; default: string[] }) & { chat_title: string };
-export type Chat = { id: string; title: string };
+export type Chat = { id: string; title: string; named?: boolean | null };
 export const chatsPath = (project: string) => projectPath(project) + "/chats";
 export const conversationPath = (project: string, chat: string, suffix = "") =>
   projectPath(project) + "/conversation" + suffix + "?chat_id=" + encodeURIComponent(chat);

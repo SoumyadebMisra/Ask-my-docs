@@ -107,7 +107,7 @@ class ProjectStore:
 
     def list_chats(self, project_id: str):
         return self._request("GET", "/rest/v1/workspace_chats", params={
-            "project_id": f"eq.{project_id}", "select": "id,title", "order": "created_at.desc,id.desc",
+            "project_id": f"eq.{project_id}", "select": "id,title,named:state->named", "order": "created_at.desc,id.desc",
         }).json()
 
     def create_chat(self, actor: Actor, project_id: str, *, initial: bool):
@@ -126,6 +126,12 @@ class ProjectStore:
             "project_id": f"eq.{project_id}", "id": f"eq.{chat_id}", "revision": f"eq.{revision}", "select": "id",
         }, json={"state": state, "title": title, "revision": revision + 1},
             extra_headers={"Prefer": "return=representation"}).json()
+        return bool(rows)
+
+    def delete_chat(self, project_id: str, chat_id: str) -> bool:
+        rows = self._request("DELETE", "/rest/v1/workspace_chats", params={
+            "project_id": f"eq.{project_id}", "id": f"eq.{chat_id}", "select": "id",
+        }, extra_headers={"Prefer": "return=representation"}).json()
         return bool(rows)
 
     def take_rate(self, limits: list[dict]) -> int:

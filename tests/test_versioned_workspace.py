@@ -70,14 +70,15 @@ class CopiedStore:
         return project, self.data[project_id][version]
 
     def list_chats(self, project_id):
-        return [{"id": row["id"], "title": row["title"]}
+        return [{"id": row["id"], "title": row["title"], "named": row["state"].get("named")}
                 for row in reversed(self.chats.get(project_id, {}).values())]
 
     def create_chat(self, actor, project_id, *, initial):
         self.get(actor, project_id)
         chats = self.chats.setdefault(project_id, {})
         if initial and chats:
-            return self.list_chats(project_id)[-1]
+            first = next(iter(chats.values()))
+            return {"id": first["id"], "title": first["title"]}
         if len(chats) >= 10:
             raise ChatLimit()
         identifier = str(uuid4())
@@ -94,6 +95,9 @@ class CopiedStore:
             return False
         row.update(title=title, state=deepcopy(state), revision=revision + 1)
         return True
+
+    def delete_chat(self, project_id, chat_id):
+        return self.chats.get(project_id, {}).pop(chat_id, None) is not None
 
     def take_rate(self, limits):
         return 0
@@ -203,6 +207,35 @@ class WorkspaceApiTests(unittest.TestCase):
         self.assertEqual(self.client.get(path).json(), originals)
         self.assertEqual(self.client.post("/api/projects/two/chats", json={}).status_code, 201)
 
+    def test_rename_preserves_history_and_delete_frees_a_slot_for_the_owner(self):
+        path = "/api/projects/one/chats"
+        for _ in range(10):
+            created = self.client.post(path, json={}).json()
+        chat_id = created["id"]
+        detail = path + "/" + chat_id
+        rename = self.client.patch(detail, json={"title": "  New chat  "})
+        self.assertEqual(rename.json(), {"id": chat_id, "title": "New chat", "named": True})
+        query = self.client.post(self.path + "/query", params={"chat_id": chat_id},
+                                 json={"question": "@v1 What is the return window?"})
+        self.assertEqual(query.json()["chat_title"], "New chat")
+        renamed = self.client.patch(detail, json={"title": "Returns notes"})
+        self.assertEqual(renamed.status_code, 200, renamed.text)
+        self.assertEqual(self.client.patch(detail, json={"title": " "}).status_code, 400)
+        self.client.get("/fixture/owner")
+        chat = self.client.get(self.path, params={"chat_id": chat_id}).json()
+        self.assertEqual(chat["title"], "Returns notes")
+        self.assertEqual(len(chat["turns"]), 1)
+        self.assertEqual(chat["default"], [version_id("one", 1)])
+        self.assertEqual(self.client.delete("/api/projects/two/chats/" + chat_id).status_code, 404)
+        self.client.get("/fixture/other")
+        self.assertEqual(self.client.patch(detail, json={"title": "Other"}).status_code, 404)
+        self.assertEqual(self.client.delete(detail).status_code, 404)
+        self.client.get("/fixture/owner")
+        self.assertEqual(self.client.delete(detail).status_code, 200)
+        self.assertEqual(self.client.get(self.path, params={"chat_id": chat_id}).status_code, 404)
+        self.assertEqual(len(self.client.get(path).json()), 9)
+        self.assertEqual(self.client.post(path, json={}).status_code, 201)
+
     def test_guest_chats_use_the_same_limit_and_stay_in_the_session(self):
         self.client.post("/api/session/guest")
         uploaded = self.client.post("/api/projects", params={"name": "Guest"},
@@ -211,7 +244,12 @@ class WorkspaceApiTests(unittest.TestCase):
         for _ in range(10):
             self.assertEqual(self.client.post(path, json={}).status_code, 201)
         self.assertEqual(self.client.post(path, json={}).status_code, 409)
-        self.assertEqual(len(self.client.get(path).json()), 10)
+        chats = self.client.get(path).json()
+        self.assertEqual(len(chats), 10)
+        detail = path + "/" + chats[0]["id"]
+        self.assertEqual(self.client.patch(detail, json={"title": "Guest notes"}).json()["title"], "Guest notes")
+        self.assertEqual(self.client.delete(detail).status_code, 200)
+        self.assertEqual(self.client.post(path, json={}).status_code, 201)
         self.client.post("/api/session/logout")
         self.assertEqual(self.client.get(path).status_code, 401)
 

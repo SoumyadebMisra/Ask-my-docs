@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { BookOpen, FileText, FileUp, FolderClosed, GitBranch, History, LogOut, MessageSquare, Plus, SunMoon, Trash2 } from "lucide-react";
 import { Query, type QueryAction } from "./Query";
+import { ChatSidebar } from "./ChatSidebar";
 import { FileUpdateDialog, type FileAction, type FileUpdate, type SavedVersion } from "./FileUpdate";
 import { zipSync } from "fflate";
 import { api, chatsPath, post, projectPath, versionPath, type Actor, type Citation, type Catalog, type Chat, type Document, type FileRef, type Project, type Session, type Version } from "./api";
@@ -193,6 +194,21 @@ export function Workspace() {
     }
   }
 
+  async function renameChat(id: string, title: string) {
+    const updated = await api<Chat>(chatsPath(projectId) + "/" + id, { ...post({ title }), method: "PATCH" });
+    if (activeProject.current !== projectId) return;
+    setChats(previous => previous.map(chat => chat.id === id ? updated : chat));
+  }
+
+  async function removeChat(id: string) {
+    await api(chatsPath(projectId) + "/" + id, { method: "DELETE" });
+    if (activeProject.current !== projectId) return;
+    const remaining = chats.filter(chat => chat.id !== id);
+    setChats(previous => previous.filter(chat => chat.id !== id));
+    if (chatId === id) selectChat(remaining[0]?.id ?? "");
+    setChatError("");
+  }
+
   async function changeSession(path: string) {
     setBusy(true); setError("");
     try {
@@ -316,18 +332,9 @@ export function Workspace() {
         {browsingLatest && <button className="sidebar-add" onClick={() => setFileAction({ operation: "add", folder: "" })}><Plus size={15} /> Add file</button>}
         {files.length > 0 ? <FileTree tree={makeTree(files)} active={document?.version.id === version?.id ? document?.id : undefined}
           open={file => void open(file)} update={browsingLatest ? setFileAction : undefined} /> : <p className="sidebar-note">No files open.</p>}
-        {catalog?.project.id === projectId && <section className="chat-sidebar" aria-label="Chats">
-          <div className="panel-heading history-heading">
-            <h2><MessageSquare size={16} /> Chats <span className="status">{chats.length}/10</span></h2>
-            <button className="quiet small" disabled={creatingChat} onClick={() => void newChat()}><Plus size={15} /> New chat</button>
-          </div>
-          {chatError && <p className="sidebar-note query-error" role="alert">{chatError}</p>}
-          <ul className="chat-list">{chats.map((chat, index) => <li key={chat.id}>
-            <button type="button" aria-current={chat.id === chatId || undefined} onClick={() => selectChat(chat.id)}>
-              <span>{chat.title === "New chat" ? `Chat ${chats.length - index}` : chat.title}</span>
-            </button>
-          </li>)}</ul>
-        </section>}
+        {catalog?.project.id === projectId && <ChatSidebar key={projectId} chats={chats} selected={chatId}
+          creating={creatingChat} error={chatError} create={() => void newChat()} select={selectChat}
+          rename={renameChat} remove={removeChat} />}
         <div className="panel-heading history-heading"><h2><History size={16} /> Version history</h2></div>
         <ul className="versions">{catalog?.versions.map(item => <li key={item.id}>
           <button aria-current={version?.id === item.id || undefined} onClick={() => { setVersion(item); closePreview(); }}><span className="chip">{item.label}</span><time dateTime={item.published_at}>{new Date(item.published_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</time>{item.note && <small>{item.note}</small>}</button>
@@ -346,7 +353,8 @@ export function Workspace() {
         </section>}
         {catalog?.project.id === projectId && chatId && <Query key={chatId} project={projectId} chatId={chatId} versions={catalog.versions}
           action={queryAction} cite={item => void open({ id: item.file_id, path: item.path }, item)}
-          updateTitle={title => setChats(previous => previous.map(chat => chat.id === chatId ? { ...chat, title } : chat))} />}
+          updateTitle={title => setChats(previous => previous.map(chat =>
+            chat.id === chatId && !chat.named && chat.title === "New chat" ? { ...chat, title, named: true } : chat))} />}
         {catalog && !chatId && <div className="empty">
           <h1>{creatingChat ? "Opening chats…" : "Open a chat"}</h1>
           {!creatingChat && <p>Use New chat in the sidebar to start a conversation.</p>}

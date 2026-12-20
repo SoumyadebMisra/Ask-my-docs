@@ -159,14 +159,25 @@ dialog fieldset { border: 1px solid var(--line); }
 .removed { color: var(--negative); }
 .diff-hunk { padding: .3rem .5rem; background: var(--base); border-radius: .4rem; margin: .3rem 0; }
 .diff-hunk pre { margin: .2rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.chat-list { list-style: none; padding: 0 .55rem; margin: 0; }
-.chat-list button {
-  width: 100%; min-width: 0; justify-content: flex-start; border-color: transparent;
+.chat-list { display: grid; gap: .35rem; list-style: none; padding: 0 .55rem; margin: 0; }
+.chat-row { display: flex; align-items: center; min-width: 0; border-radius: .5rem; }
+.chat-row:hover, .chat-row:focus-within, .chat-row[data-current=true] { background: var(--subtle); }
+.chat-row .chat-select {
+  flex: 1; min-width: 0; justify-content: flex-start; border-color: transparent;
   background: transparent; text-align: left;
 }
-.chat-list button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-list button:hover, .chat-list button[aria-current=true] { background: var(--subtle); }
-.chat-list button[aria-current=true] { color: var(--accent); }
+.chat-select span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-select[aria-current=true] { color: var(--accent); }
+.chat-menu { position: relative; flex-shrink: 0; margin-inline-end: .2rem; }
+.chat-menu-trigger { width: 2rem; min-height: 2rem; padding: 0; }
+.chat-menu-trigger:hover, .chat-menu-trigger[aria-expanded=true] { background: var(--panel); }
+.chat-menu-popup {
+  position: absolute; z-index: 4; inset-inline-end: 0; top: calc(100% + .2rem);
+  display: grid; gap: .15rem; min-width: 9rem; padding: .3rem;
+  border: 1px solid var(--line); border-radius: .5rem; background: var(--panel); box-shadow: 0 8px 24px #0002;
+}
+.chat-menu-popup button { justify-content: flex-start; border-color: transparent; white-space: nowrap; }
+.chat-delete { color: var(--negative); }
 .file-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin: .25rem .9rem .7rem; }
 .sidebar-add { margin: .25rem .75rem; }
 .tree .folder-add { margin-inline-start: .25rem; width: auto; color: var(--accent); }

@@ -120,8 +120,41 @@ test("version picker, citation, and versioned file changes work in the browser",
   await original.click();
   await expect(log(page)).toContainText("60 days");
   await expect(page.locator(".scope")).toContainText("v3");
+  const originalActions = chats.getByRole("button", { name: "Actions for What is the international return policy?", exact: true });
+  await originalActions.click();
+  await page.keyboard.press("Escape");
+  await expect(originalActions).toBeFocused();
+  await originalActions.click();
+  await chats.getByRole("button", { name: "Rename chat", exact: true }).click();
+  const rename = page.getByRole("dialog", { name: "Rename chat" });
+  await rename.getByLabel("Chat name").fill("International returns");
+  await rename.getByRole("button", { name: "Save name" }).click();
+  const renamed = chats.getByRole("button", { name: "International returns", exact: true });
+  await expect(renamed).toHaveAttribute("aria-current", "true");
+  await expect(log(page)).toContainText("60 days");
+
+  const tenth = chats.getByRole("button", { name: "Chat 10", exact: true });
+  await tenth.click();
+  const tenthActions = chats.getByRole("button", { name: "Actions for Chat 10", exact: true });
+  await tenthActions.click();
+  await chats.getByRole("button", { name: "Delete chat", exact: true }).click();
+  const deleteChat = page.getByRole("dialog", { name: "Delete chat" });
+  await deleteChat.getByRole("button", { name: "Cancel" }).click();
+  await expect(tenth).toHaveAttribute("aria-current", "true");
+  await tenthActions.click();
+  await chats.getByRole("button", { name: "Delete chat", exact: true }).click();
+  await deleteChat.getByRole("button", { name: "Delete chat", exact: true }).click();
+  await expect(tenth).toHaveCount(0);
+  await expect(chats.getByText("9/10", { exact: true })).toBeVisible();
+  const rowGap = await chats.locator(".chat-list").evaluate(list => {
+    const [first, second] = Array.from(list.children);
+    return second.getBoundingClientRect().top - first.getBoundingClientRect().bottom;
+  });
+  expect(rowGap).toBeGreaterThan(0);
+  await newChat.click();
+  await expect(chats.getByText("10/10", { exact: true })).toBeVisible();
   await page.reload();
-  await original.click();
+  await renamed.click();
   await expect(log(page)).toContainText("60 days");
 });
 

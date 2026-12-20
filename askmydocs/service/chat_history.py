@@ -46,3 +46,15 @@ def open_chat(session, project, store, chat_id):
 def save_chat(session, project, store, chat):
     if session.actor.member and not store.save_chat(project.id, chat.id, chat.revision, chat.title, chat.state()):
         raise ProjectConflict("This chat changed in another tab. Reopen it before sending another question.")
+
+
+def delete_chat(session, project, store, chat_id):
+    if session.actor.member:
+        deleted = store.delete_chat(project.id, chat_id)
+    else:
+        chats = session.conversations.get(project.id, {})
+        deleted = chats.pop(chat_id, None) is not None
+    if not deleted:
+        raise HTTPException(404, "This chat is unavailable for this project.")
+    if session.legacy_chat_ids.get(project.id) == chat_id:
+        session.legacy_chat_ids.pop(project.id)

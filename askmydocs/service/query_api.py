@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from askmydocs.service.comparison import changed_evidence, compare_snapshots, model_diff
 from askmydocs.limits import consume
-from askmydocs.service.chat_history import create_chat, list_chats, open_chat, save_chat
+from askmydocs.service.chat_history import create_chat, delete_chat, list_chats, open_chat, save_chat
 from askmydocs.service.conversations import Pending, Scope, TAG, confirm, resolve
 from askmydocs.service.rag import IndexUnavailable, Indexes, answer_question, generator
 from askmydocs.service.snapshots import Unavailable, version_summary
@@ -30,6 +30,10 @@ class Selection(BaseModel):
 
 class ChatCreation(BaseModel):
     initial: bool = False
+
+
+class ChatRename(BaseModel):
+    title: str = Field(max_length=80)
 
 
 def picker(conversation, versions, scope, *, message=None):
@@ -102,6 +106,27 @@ def register_query_routes(app, sessions, catalog, *, indexes=None, generate=None
         with session.lock:
             project, _ = catalog.versions(session.actor, project_id, session.temporary)
             return create_chat(session, project, catalog.store, initial=payload.initial)
+
+    @app.patch("/api/projects/{project_id}/chats/{chat_id}")
+    def rename(request: Request, project_id: str, chat_id: UUID, payload: ChatRename):
+        title = payload.title.strip()
+        if not title or "\0" in title:
+            raise ValueError("Enter a valid chat name.")
+        session = sessions.get(request)
+        with session.lock:
+            project, _, conversation = current(session, project_id, chat_id)
+            conversation.title = title
+            conversation.named = True
+            save_chat(session, project, catalog.store, conversation)
+            return conversation.label()
+
+    @app.delete("/api/projects/{project_id}/chats/{chat_id}")
+    def delete(request: Request, project_id: str, chat_id: UUID):
+        session = sessions.get(request)
+        with session.lock:
+            project, _ = catalog.versions(session.actor, project_id, session.temporary)
+            delete_chat(session, project, catalog.store, str(chat_id))
+            return {"deleted": True}
 
     @app.get("/api/projects/{project_id}/conversation")
     def get_conversation(request: Request, project_id: str, chat_id: UUID | None = None):
