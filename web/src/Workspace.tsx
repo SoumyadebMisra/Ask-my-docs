@@ -180,12 +180,14 @@ export function Workspace() {
 
   function startEditor(source: Document, evidence?: Citation, handoff?: EditHandoff) {
     if (!session?.actor?.member || !catalog) return;
-    if (draft?.source.id === source.id && draft.source.version.id === source.version.id && !saveResult) {
+    const sameDraft = draft?.source.id === source.id && draft.source.version.id === source.version.id && !saveResult;
+    const historical = source.version.number !== catalog.project.revision;
+    if (sameDraft && (!historical || draft.text !== draft.source.text)) {
       setDrafts(previous => ({ ...previous, [projectId]: { ...draft, citation: evidence ?? draft.citation, instruction: handoff?.instruction ?? draft.instruction, referenceIds: handoff?.reference_ids ?? draft.referenceIds } }));
       setMode("Edit"); return;
     }
     if (draft && draft.text !== draft.source.text && !window.confirm("Discard unsaved changes to open another file?")) return;
-    if (source.version.number !== catalog.project.revision) setStarting({ source, evidence, handoff });
+    if (historical) setStarting({ source, evidence, handoff });
     else openDraft(source, evidence, handoff);
   }
 

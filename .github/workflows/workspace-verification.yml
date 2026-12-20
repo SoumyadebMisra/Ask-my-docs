@@ -11,6 +11,10 @@ on:
       - 'requirements*.txt'
       - '.github/workflows/workspace-verification.yml'
 
+concurrency:
+  group: workspace-verification-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

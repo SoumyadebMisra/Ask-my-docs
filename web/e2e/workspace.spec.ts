@@ -69,7 +69,11 @@ test("version picker, citation, AI draft and v3 save work in the browser", async
   await page.getByLabel(/Version note/).fill("Clarify international returns");
   await page.getByRole("button", { name: "Save as v3" }).click();
   await expect(page.getByRole("heading", { name: "Saved v3" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Compare with base version" })).toBeVisible();
+  await page.getByRole("button", { name: "Compare with base version" }).click();
+  await expect(log(page)).toContainText("v2 → v3 · 1 changed file");
+  await expect(page.locator(".scope")).toContainText("v2");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Saved v3" })).toBeVisible();
   await page.getByRole("button", { name: "Query v3" }).click();
   await expect(page.locator(".scope")).toContainText("v3");
   await ask(page, "What is the current return window?");
