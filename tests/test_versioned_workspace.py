@@ -74,8 +74,9 @@ class WorkspaceApiTests(unittest.TestCase):
         self.store = CopiedStore()
         self.indexes = Indexes(model=FixtureModel)
         self.prompts = []
+        self.edit_prompts = []
         self.app = create_app(catalog=Catalog(self.store), origin=ORIGIN, oidc=False, serve_ui=False,
-                              indexes=self.indexes, generate=lambda: self.answer)
+                              indexes=self.indexes, generate=lambda: self.answer, generate_edit=lambda: self.propose)
         # This endpoint only exists on the disposable test application.
         from fastapi import Request, Response
         from askmydocs.service.identity import Session
@@ -97,6 +98,12 @@ class WorkspaceApiTests(unittest.TestCase):
         if "FREE PARKING" in prompt:
             return "Unsupported statement without citations."
         return "Answer grounded in the retrieved policy. [1]"
+
+    def propose(self, prompt):
+        import json
+        self.edit_prompts.append(prompt)
+        data = json.loads(prompt.split("Editor input:\n", 1)[1])
+        return json.dumps({"replacement": data["contents"].replace("45 days", "60 days")})
 
     def ask(self, question, path=None):
         response = self.client.post((path or self.path) + "/query", json={"question": question})
@@ -188,6 +195,28 @@ class WorkspaceApiTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/projects/one").json()["versions"][0]["note"], body["note"])
         self.client.post("/api/session/guest")
         self.assertEqual(self.client.post("/api/projects/one/draft/save", json=body).status_code, 403)
+
+    def test_edit_intent_and_ai_proposal_do_not_publish(self):
+        question = "@v1 Edit this document to clarify the return window"
+        turn = self.ask(question)
+        self.assertEqual(turn["kind"], "edit")
+        self.assertEqual(turn["reference_ids"], [version_id("one", 1)])
+        self.assertFalse(self.prompts)
+        exploratory = self.ask("@v2 How would you edit this?")
+        self.assertEqual(exploratory["kind"], "answer")
+        body = {"base_version_id": version_id("one", 2), "expected_revision": 2,
+                "file_id": file_id("policies/returns.md"), "replacement": V2,
+                "instruction": "Extend the return window to 60 days.", "selection": "45 days",
+                "reference_ids": [version_id("one", 1)]}
+        proposal = self.client.post("/api/projects/one/draft/proposal", json=body)
+        self.assertEqual(proposal.status_code, 200, proposal.text)
+        self.assertIn("60 days", proposal.json()["replacement"])
+        self.assertIn("reference_passages", self.edit_prompts[0])
+        self.assertIn("30 days", self.edit_prompts[0])
+        self.assertEqual(self.store.get(Actor("owner", True), "one").revision, 2)
+        body["replacement"] = proposal.json()["replacement"]
+        saved = self.client.post("/api/projects/one/draft/save", json=body)
+        self.assertEqual(saved.status_code, 201, saved.text)
 
     def test_index_failure_after_save_does_not_create_duplicate_version(self):
         model = self.indexes.model

@@ -19,11 +19,15 @@ export type Saved = { version: Version; base: Version; index: "ready" | "failed"
 type Review = { base: Version; latest: Version; next_number: number; changes: Change[]; superseded: string[] };
 const md = (file: string) => file.toLowerCase().endsWith(".md");
 
-function CodeEditor({ draft, onChange, busy }: { draft: Draft; onChange: (text: string) => void; busy: boolean }) {
+function CodeEditor({ draft, onChange, busy, select }: {
+  draft: Draft; onChange: (text: string) => void; busy: boolean; select: (text: string) => void;
+}) {
   const parent = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
   const change = useRef(onChange);
   const readOnly = useRef(new Compartment());
+  const selection = useRef(select);
+  selection.current = select;
   change.current = onChange;
 
   useEffect(() => {
@@ -35,7 +39,13 @@ function CodeEditor({ draft, onChange, busy }: { draft: Draft; onChange: (text: 
         basicSetup, EditorView.lineWrapping, readOnly.current.of(EditorState.readOnly.of(busy)),
         EditorState.lineSeparator.of(draft.source.text.includes("\r\n") ? "\r\n" : "\n"),
         EditorView.contentAttributes.of({ "aria-label": "File editor", spellcheck: "false" }),
-        EditorView.updateListener.of(update => { if (update.docChanged) change.current(update.state.sliceDoc()); }),
+        EditorView.updateListener.of(update => {
+          if (update.docChanged) change.current(update.state.sliceDoc());
+          if (update.selectionSet || update.docChanged) {
+            const { from, to } = update.state.selection.main;
+            selection.current(update.state.sliceDoc(from, to));
+          }
+        }),
         ...(isMarkdown ? [markdown()] : []),
       ],
     });
@@ -95,8 +105,8 @@ function CodeEditor({ draft, onChange, busy }: { draft: Draft; onChange: (text: 
   </>;
 }
 
-export function Editor({ draft, project, latest, change, saved, query, refresh, back, result, indexReady }: {
-  draft: Draft; project: string; latest: number; change: (text: string) => void;
+export function Editor({ draft, project, latest, change, saved, query, refresh, back, result, indexReady, versions }: {
+  draft: Draft; project: string; latest: number; versions: Version[]; change: (text: string) => void;
   saved: (result: Saved) => Promise<void>; query: (versions: Version[], compare: boolean) => void;
   refresh: () => Promise<number | undefined>; back: () => void; result?: Saved; indexReady: () => void;
 }) {
@@ -105,6 +115,17 @@ export function Editor({ draft, project, latest, change, saved, query, refresh, 
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Error>();
+  const [instruction, setInstruction] = useState(draft.instruction || "");
+  const [references, setReferences] = useState(draft.referenceIds || []);
+  const [selection, setSelection] = useState("");
+  const [proposal, setProposal] = useState<{ replacement: string; changes: Change[]; input: string }>();
+  const [aiProblem, setAiProblem] = useState("");
+  useEffect(() => {
+    if (draft.instruction) {
+      setInstruction(draft.instruction);
+      setReferences(draft.referenceIds || []);
+    }
+  }, [draft.instruction, draft.referenceIds]);
   const [expectedRevision, setExpectedRevision] = useState(draft.expectedRevision);
   const path = projectPath(project) + "/draft";
   const draftPayload = (revision = expectedRevision) => ({
@@ -138,7 +159,7 @@ export function Editor({ draft, project, latest, change, saved, query, refresh, 
     </div>
   </section>;
 
-  return <section className="editor" aria-label="File editing">
+  return <div className="edit-workspace"><section className="editor" aria-label="File editing">
     <header className="editor-header">
       <button className="quiet small" onClick={back}><ArrowLeft size={15} /> Back to chat</button>
       <h1>{draft.source.path}</h1>
@@ -158,7 +179,7 @@ export function Editor({ draft, project, latest, change, saved, query, refresh, 
         setReview(await api<Review>(path + "/review", post(draftPayload(revision))));
       })}>Review against latest</button>}
     </div>}
-    <CodeEditor draft={draft} onChange={edit} busy={busy} />
+    <CodeEditor draft={draft} onChange={edit} busy={busy} select={setSelection} />
     {md(draft.source.path) && <button className="quiet preview-toggle" aria-pressed={preview} onClick={() => setPreview(!preview)}>{preview ? "Hide Markdown preview" : "Preview Markdown"}</button>}
     {preview && <div className="markdown-preview"><ReactMarkdown remarkPlugins={[remarkGfm]} disallowedElements={["img", "iframe"]}>{draft.text}</ReactMarkdown></div>}
     {review && <section className="save-review" aria-label="Review version save">
@@ -172,5 +193,45 @@ export function Editor({ draft, project, latest, change, saved, query, refresh, 
         await saved(next);
       })}>{busy ? "Saving and indexing…" : `Save as v${review.next_number}`}</button></div>
     </section>}
-  </section>;
+  </section>
+    <details className="ai-panel" open={draft.instruction ? true : undefined}>
+      <summary>AI editing</summary>
+      <p>Propose a change to this draft, then review the diff before applying it.</p>
+      {selection && <p role="status">{selection.length} selected characters will guide the edit.</p>}
+      <form onSubmit={event => {
+        event.preventDefault();
+        setAiProblem(""); setProposal(undefined);
+        void request(async () => {
+          try {
+            const next = await api<{ replacement: string; changes: Change[] }>(path + "/proposal", post({
+              ...draftPayload(), instruction, selection, reference_ids: references,
+            }));
+            setProposal({ ...next, input: draft.text });
+          } catch (error) { setAiProblem((error as Error).message); }
+        });
+      }}>
+        <label>Editing instruction<textarea value={instruction} maxLength={2000} onChange={event => setInstruction(event.target.value)} /></label>
+        <details>
+          <summary>Reference versions {references.length ? `(${references.length})` : ""}</summary>
+          {versions.map(version => <label className="pick-option" key={version.id}>
+            <input type="checkbox" checked={references.includes(version.id)} onChange={event => setReferences(
+              event.target.checked ? [...references, version.id] : references.filter(id => id !== version.id),
+            )} />{version.label}
+          </label>)}
+        </details>
+        <button className="primary" disabled={busy || !instruction.trim()}>{busy ? "Working…" : "Propose change"}</button>
+      </form>
+      {aiProblem && <p role="alert" className="editor-problem">{aiProblem}</p>}
+      {proposal && <section aria-label="AI proposal" className="proposal">
+        <h2>Proposed change</h2>
+        <Changes files={proposal.changes} />
+        {proposal.input !== draft.text && <p className="editor-problem">The draft changed. Request a new proposal before applying.</p>}
+        <div className="editor-actions">
+          <button disabled={busy} onClick={() => setProposal(undefined)}>Discard proposal</button>
+          <button className="primary" disabled={busy || proposal.input !== draft.text || !proposal.changes.length}
+            onClick={() => { edit(proposal.replacement); setProposal(undefined); }}>Apply proposal</button>
+        </div>
+      </section>}
+    </details>
+  </div>;
 }

@@ -175,3 +175,15 @@ dialog fieldset { border: 1px solid var(--line); }
 .edit-context p { margin-top: .4rem; font-size: .85rem; color: var(--muted); }
 .editor-problem { font-size: .85rem; color: var(--negative); }
 dialog > p { margin: .7rem 0; }
+.edit-workspace { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; min-width: 0; }
+.ai-panel { margin: .9rem .9rem .9rem 0; max-width: 17rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--panel); }
+.ai-panel[open] { width: 17rem; }
+.ai-panel > summary { padding: .6rem; cursor: pointer; font-weight: 650; }
+.ai-panel > p, .ai-panel form, .proposal { margin: .45rem .65rem .75rem; font-size: .84rem; }
+.ai-panel form { display: grid; gap: .65rem; }
+.ai-panel textarea { min-height: 6rem; resize: vertical; }
+.ai-panel summary { cursor: pointer; }
+@media (max-width: 1020px) {
+  .edit-workspace { grid-template-columns: 1fr; }
+  .ai-panel, .ai-panel[open] { width: auto; max-width: none; margin: 0 .9rem .9rem; }
+}

@@ -42,3 +42,11 @@ Click **Edit this file** in a preview to carry its citation into the editor. Whe
 Review compares the proposed whole snapshot against the latest saved revision, so reverting newer files is visible even when you touched only one file. Saving checks the expected revision on the server and again in the existing storage publish transaction. If the revision changed, the draft stays open for another review. The new ZIP is stored before the index is built. If indexing fails, retry the index for that version without saving another copy. Rebuilding includes all unchanged files because it reads the whole snapshot.
 
 For optional notes, apply `supabase/migrations/004_workspace_version_notes.sql` on a staging copy and set `WORKSPACE_VERSION_NOTES=true` on FastAPI. The additive migration leaves older notes null and keeps the Streamlit publishing RPC available. Verify an existing copy can be opened in both apps before enabling notes on shared storage.
+
+## Edit requests in chat
+
+Imperative requests such as “Edit this document to clarify the return window” enter Edit mode for members. A named file or the open preview supplies the target, or the user chooses a file. Exploratory questions such as “How would you edit this?” stay in Query mode. Explicit references in the request are carried into the AI panel and rechecked before the model receives passages from them.
+
+The proposal uses the current draft, selected text if any, the user's instruction and bounded reference passages. The model returns a replacement for one file. **Apply proposal** changes only the draft, **Discard proposal** closes the suggestion, and **Save as vN** publishes a reviewed snapshot. If the draft changes while a proposal is visible, request a new proposal before applying it.
+
+For local AI editing use `ASK_DOCS_BACKEND=local` with Ollama on localhost. For hosted Gemini editing set `ASK_DOCS_BACKEND=gemini`, the server-side API key and `ASK_DOCS_HOSTED_AI_EDITS=true` where permitted. With generation disabled, manual editing, comparisons and passage retrieval still work.

@@ -45,5 +45,6 @@ export type Picker = {
   kind: "selection"; pending_id: string; question: string; minimum: number;
   selected: string[]; reason: string; versions: Version[];
 };
-export type QueryResult = Picker | { kind: "answer"; turn: Turn; default: string[] };
+export type EditHandoff = { kind: "edit"; instruction: string; reference_ids: string[] };
+export type QueryResult = Picker | EditHandoff | { kind: "answer"; turn: Turn; default: string[] };
 export type Conversation = { id: string; default: string[]; turns: Turn[]; pending?: Picker | null };

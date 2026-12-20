@@ -3,7 +3,7 @@ import { BookOpen, FileText, FolderClosed, GitBranch, History, LogOut, MessageSq
 import { Query, type QueryAction } from "./Query";
 import type { Draft, Saved } from "./Editor";
 import { zipSync } from "fflate";
-import { api, ApiError, post, projectPath, versionPath, type Actor, type Citation, type Catalog, type Document, type FileRef, type Project, type Session, type Version } from "./api";
+import { api, ApiError, post, projectPath, versionPath, type Actor, type Citation, type Catalog, type Document, type EditHandoff, type FileRef, type Project, type Session, type Version } from "./api";
 
 const Editor = lazy(() => import("./Editor").then(module => ({ default: module.Editor })));
 
@@ -75,7 +75,9 @@ export function Workspace() {
   const [saveResult, setSaveResult] = useState<Saved>();
   const [queryAction, setQueryAction] = useState<QueryAction>();
   const actionId = useRef(0);
-  const [starting, setStarting] = useState<{ source: Document; evidence?: Citation }>();
+  const [starting, setStarting] = useState<{ source: Document; evidence?: Citation; handoff?: EditHandoff }>();
+  const [chooseTarget, setChooseTarget] = useState<EditHandoff>();
+  const targetDialog = useRef<HTMLDialogElement>(null);
   const baseDialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<"Query" | "Edit">("Query");
   const [error, setError] = useState("");
@@ -95,6 +97,7 @@ export function Workspace() {
     if (!starting || baseDialog.current?.open) return;
     baseDialog.current?.showModal();
   }, [starting]);
+  useEffect(() => { if (chooseTarget && !targetDialog.current?.open) targetDialog.current?.showModal(); }, [chooseTarget]);
   useEffect(() => { api<Session>("/session").then(setSession).catch(e => setError(errorText(e))); }, []);
   useEffect(() => {
     globalThis.document.documentElement.dataset.theme = theme;
@@ -111,7 +114,7 @@ export function Workspace() {
 
   useEffect(() => {
     setCatalog(undefined); setVersion(undefined); setDocument(undefined); setFiles([]);
-    setStarting(undefined); setSaveResult(undefined); setQueryAction(undefined);
+    setStarting(undefined); setChooseTarget(undefined); setSaveResult(undefined); setQueryAction(undefined);
     if (!projectId) return;
     let current = true;
     setLoading(true);
@@ -140,35 +143,46 @@ export function Workspace() {
     finally { setBusy(false); }
   }
 
-  async function open(file: FileRef, evidence?: Citation) {
+  async function open(file: FileRef, evidence?: Citation, handoff?: EditHandoff) {
     const snapshot = evidence?.version_id || version?.id;
     if (!snapshot) return;
     setError("");
     try {
       const source = await api<Document>(versionPath(projectId, snapshot) + "/files/" + file.id);
       if (activeProject.current !== projectId) return;
-      if (mode === "Edit" && !evidence) startEditor(source);
+      if (handoff || (mode === "Edit" && !evidence)) startEditor(source, evidence, handoff);
       else { setDocument(source); setCitation(evidence); }
     } catch (e) { if (activeProject.current === projectId) setError(errorText(e)); }
   }
 
-  function openDraft(source: Document, evidence?: Citation) {
+  function openDraft(source: Document, evidence?: Citation, handoff?: EditHandoff) {
     if (!catalog) return;
     setDrafts(previous => ({ ...previous, [projectId]: {
       source, text: source.text, expectedRevision: catalog.project.revision, citation: evidence,
+      instruction: handoff?.instruction, referenceIds: handoff?.reference_ids,
     } }));
     setSaveResult(undefined); setStarting(undefined); setMode("Edit");
   }
 
-  function startEditor(source: Document, evidence?: Citation) {
+  function startEditor(source: Document, evidence?: Citation, handoff?: EditHandoff) {
     if (!session?.actor?.member || !catalog) return;
     if (draft?.source.id === source.id && draft.source.version.id === source.version.id && !saveResult) {
-      setDrafts(previous => ({ ...previous, [projectId]: { ...draft, citation: evidence ?? draft.citation } }));
+      setDrafts(previous => ({ ...previous, [projectId]: { ...draft, citation: evidence ?? draft.citation, instruction: handoff?.instruction ?? draft.instruction, referenceIds: handoff?.reference_ids ?? draft.referenceIds } }));
       setMode("Edit"); return;
     }
     if (draft && draft.text !== draft.source.text && !window.confirm("Discard unsaved changes to open another file?")) return;
-    if (source.version.number !== catalog.project.revision) setStarting({ source, evidence });
-    else openDraft(source, evidence);
+    if (source.version.number !== catalog.project.revision) setStarting({ source, evidence, handoff });
+    else openDraft(source, evidence, handoff);
+  }
+
+  function startHandoff(handoff: EditHandoff) {
+    const lower = handoff.instruction.toLowerCase();
+    const paths = files.filter(file => lower.includes(file.path.toLowerCase()));
+    const matches = paths.length ? paths : files.filter(file => lower.includes(file.path.split("/").at(-1)!.toLowerCase()));
+    if (matches.length === 1) { void open(matches[0], undefined, handoff); return; }
+    if (!matches.length && document) { startEditor(document, citation, handoff); return; }
+    if (files.length === 1) { void open(files[0], undefined, handoff); return; }
+    setChooseTarget(handoff);
   }
 
   async function refreshCatalog() {
@@ -240,9 +254,9 @@ export function Workspace() {
         </li>)}</ul>
       </aside>
       <main className="canvas" aria-busy={loading}>
-        {catalog && <Query key={projectId} project={projectId} versions={catalog.versions} visible={mode === "Query"} action={queryAction} cite={item => void open({ id: item.file_id, path: item.path }, item)} />}
+        {catalog && <Query key={projectId} project={projectId} versions={catalog.versions} visible={mode === "Query"} action={queryAction} edit={startHandoff} cite={item => void open({ id: item.file_id, path: item.path }, item)} />}
         {catalog && mode === "Edit" && draft && <Suspense fallback={<p role="status">Loading editor…</p>}><Editor key={projectId + draft.source.version.id + draft.source.id}
-          draft={draft} project={projectId} latest={catalog.project.revision}
+          draft={draft} project={projectId} latest={catalog.project.revision} versions={catalog.versions}
           change={text => setDrafts(previous => ({ ...previous, [projectId]: { ...previous[projectId], text } }))}
           saved={async result => {
             if (activeProject.current === projectId) setSaveResult(result);
@@ -261,19 +275,34 @@ export function Workspace() {
       </main>
       {document && mode === "Query" && <Preview document={document} citation={citation} close={() => setDocument(undefined)}
         edit={session.actor.member ? () => startEditor(document, citation) : undefined} />}
+      {chooseTarget && <dialog ref={targetDialog} onCancel={() => setChooseTarget(undefined)} aria-labelledby="edit-target-title">
+        <form onSubmit={event => {
+          event.preventDefault();
+          const id = new FormData(event.currentTarget).get("file");
+          const file = files.find(item => item.id === id);
+          if (file) { void open(file, undefined, chooseTarget); setChooseTarget(undefined); }
+        }}>
+          <h2 id="edit-target-title">Choose the file to edit</h2>
+          <p>{chooseTarget.instruction}</p>
+          <label>Target file<select name="file" required defaultValue="">
+            <option value="" disabled>Choose a file</option>{files.map(file => <option key={file.id} value={file.id}>{file.path}</option>)}
+          </select></label>
+          <div className="dialog-actions"><button type="button" onClick={() => setChooseTarget(undefined)}>Cancel</button><button className="primary">Open editor</button></div>
+        </form>
+      </dialog>}
       {starting && <dialog ref={baseDialog} onCancel={() => setStarting(undefined)} aria-labelledby="base-choice-title">
         <h2 id="base-choice-title">Choose the draft base</h2>
         <p>{starting.source.path} was opened in {starting.source.version.label}. A historical draft can supersede newer files when saved.</p>
         <div className="dialog-actions">
           <button onClick={() => setStarting(undefined)}>Cancel</button>
-          <button onClick={() => openDraft(starting.source, starting.evidence)}>Edit from {starting.source.version.label}</button>
+          <button onClick={() => openDraft(starting.source, starting.evidence, starting.handoff)}>Edit from {starting.source.version.label}</button>
           <button className="primary" disabled={busy} onClick={async () => {
             const latest = catalog?.versions.find(v => v.number === catalog.project.revision);
             if (!latest) return;
             setBusy(true); setError("");
             try {
               const source = await api<Document>(versionPath(projectId, latest.id) + "/files/" + starting.source.id);
-              if (activeProject.current === projectId) openDraft(source, starting.evidence);
+              if (activeProject.current === projectId) openDraft(source, starting.evidence, starting.handoff);
             } catch (e) {
               if (activeProject.current === projectId) {
                 setStarting(undefined);

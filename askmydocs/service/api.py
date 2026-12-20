@@ -24,7 +24,7 @@ class ProjectName(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 
 
-def create_app(*, catalog=None, origin=None, oidc=True, serve_ui=True, indexes=None, generate=None):
+def create_app(*, catalog=None, origin=None, oidc=True, serve_ui=True, indexes=None, generate=None, generate_edit=None):
     origin = (origin or setting("WORKSPACE_ORIGIN", "http://localhost:5173")).rstrip("/")
     app = FastAPI(title="Ask My Docs workspace", docs_url=None, redoc_url=None, openapi_url=None)
     catalog = catalog or Catalog(configured_store())
@@ -40,7 +40,9 @@ def create_app(*, catalog=None, origin=None, oidc=True, serve_ui=True, indexes=N
             # The proxy also applies a body cap before parsing user JSON.
             limit = 13 * 1024 * 1024
             length = request.headers.get("content-length")
-            if length and (not length.isdecimal() or int(length) > limit):
+            if (request.headers.get("content-type", "").startswith("application/json") and length is None):
+                return JSONResponse({"detail": "Send a bounded JSON request."}, 411)
+            if length and (len(length) > 8 or not length.isdecimal() or int(length) > limit):
                 return JSONResponse({"detail": "The request is too large."}, 413)
         response = await call_next(request)
         if request.url.path.startswith(("/api/", "/auth/")):
@@ -149,7 +151,7 @@ def create_app(*, catalog=None, origin=None, oidc=True, serve_ui=True, indexes=N
         raise Unavailable("This file does not exist in the selected version.")
 
     indexes = register_query_routes(app, sessions, catalog, indexes=indexes, generate=generate)
-    register_edit_routes(app, sessions, catalog, indexes)
+    register_edit_routes(app, sessions, catalog, indexes, generate_edit=generate_edit)
 
     ui = Path(__file__).resolve().parents[2] / "web" / "dist"
     if serve_ui and ui.is_dir():

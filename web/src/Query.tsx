@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowUp, GitBranch, MessageSquare, Plus, SlidersHorizontal } from "lucide-react";
-import { api, ApiError, post, projectPath, versionPath, type Change, type Citation, type Conversation, type Picker, type QueryResult, type Turn, type Version } from "./api";
+import { api, ApiError, post, projectPath, versionPath, type Change, type Citation, type Conversation, type EditHandoff, type Picker, type QueryResult, type Turn, type Version } from "./api";
 
 type Selection = Pick<Picker, "versions" | "selected" | "minimum" | "reason"> & { pending_id?: string; question?: string };
 
@@ -80,8 +80,8 @@ function Answer({ turn, cite, persist }: { turn: Turn; cite: (item: Citation) =>
 
 export type QueryAction = { id: number; versions: Version[]; compare: boolean };
 
-export function Query({ project, versions, cite, action, visible }: {
-  project: string; versions: Version[]; cite: (item: Citation) => void; action?: QueryAction; visible: boolean;
+export function Query({ project, versions, cite, action, visible, edit }: {
+  project: string; versions: Version[]; cite: (item: Citation) => void; action?: QueryAction; visible: boolean; edit: (handoff: EditHandoff) => void;
 }) {
   const root = projectPath(project) + "/conversation";
   const [conversation, setConversation] = useState<Conversation>();
@@ -105,6 +105,7 @@ export function Query({ project, versions, cite, action, visible }: {
 
   function accept(result: QueryResult) {
     if (result.kind === "selection") { setSelection(result); return; }
+    if (result.kind === "edit") { edit(result); setQuestion(""); setSelection(undefined); return; }
     setConversation(current => current && { ...current, default: result.default, turns: [...current.turns.filter(t => t.id !== result.turn.id), result.turn] });
     setQuestion(""); setSelection(undefined);
   }

@@ -2,15 +2,16 @@
 
 from datetime import datetime, timezone
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 from pydantic import BaseModel, Field
 
 from askmydocs.auth import require_member
+from askmydocs.editing import editor_prompt, replacement_from_response
 from askmydocs.limits import consume
 from askmydocs.projects import ProjectConflict
 from askmydocs.service.comparison import file_changes
 from askmydocs.service.query_api import selected_version
-from askmydocs.service.rag import IndexUnavailable, passages
+from askmydocs.service.rag import IndexUnavailable, generator, passages
 from askmydocs.service.snapshots import Unavailable, Version, file_id, version_id, version_summary
 from askmydocs.uploads import check_upload_size, upload_budget
 
@@ -40,7 +41,50 @@ def prepare(catalog, session, project_id, draft: Draft):
     return project, base, latest, documents, current, updated
 
 
-def register_edit_routes(app, sessions, catalog, indexes):
+class Proposal(Draft):
+    instruction: str = Field(min_length=1, max_length=2_000)
+    selection: str = Field(default="", max_length=24_000)
+    reference_ids: list[str] = Field(default_factory=list, max_length=10)
+
+
+def register_edit_routes(app, sessions, catalog, indexes, *, generate_edit=None):
+    if generate_edit is None:
+        generate_edit = lambda: generator(editing=True)
+
+    @app.post("/api/projects/{project_id}/draft/proposal")
+    def proposal(request: Request, project_id: str, draft: Proposal):
+        session = sessions.get(request)
+        project, _, _, documents, _, updated = prepare(catalog, session, project_id, draft)
+        path = next(path for path in documents if file_id(path) == draft.file_id)
+        if not draft.instruction.strip():
+            raise ValueError("Describe the change you want to make.")
+        if len(draft.replacement.encode("utf-8")) > 24_000:
+            raise ValueError("Use manual editing for drafts larger than 24 KB.")
+        if draft.selection and draft.selection not in draft.replacement:
+            raise ValueError("Select text from your current draft.")
+        generate = generate_edit()
+        if generate is None:
+            raise HTTPException(503, "AI editing is unavailable. You can still edit the draft manually.")
+        _, available = catalog.versions(session.actor, project_id, session.temporary)
+        versions = [selected_version(available, identifier) for identifier in dict.fromkeys(draft.reference_ids)]
+        consume(session.actor, "draft", catalog.store)
+        references = []
+        for version in versions:
+            reference = catalog.load(session.actor, project, version, session.temporary)
+            hits = indexes.retrieve(version, reference, f"{path} {draft.instruction}")
+            references.extend({"version": hit["version_label"], "file": hit["path"], "passage": hit["text"]}
+                              for hit in hits[:2])
+        prompt = editor_prompt(path, draft.replacement, draft.instruction,
+                               selection=draft.selection, references=references)
+        try:
+            generated = generate(prompt)
+        except Exception:
+            raise HTTPException(503, "The editing model is unavailable. Try again or edit manually.") from None
+        replacement = replacement_from_response(generated)
+        check_upload_size(sum(len(text.encode("utf-8")) for text in {**updated, path: replacement}.values()),
+                          upload_budget(member=True))
+        return {"replacement": replacement, "changes": file_changes({path: draft.replacement}, {path: replacement})}
+
     @app.post("/api/projects/{project_id}/draft/review")
     def review(request: Request, project_id: str, draft: Draft):
         session = sessions.get(request)

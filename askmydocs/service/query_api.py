@@ -6,8 +6,9 @@ from fastapi import HTTPException, Request
 from pydantic import BaseModel, Field
 
 from askmydocs.service.comparison import changed_evidence, compare_snapshots, model_diff
+from askmydocs.auth import require_member
 from askmydocs.limits import consume
-from askmydocs.service.conversations import Conversation, Pending, Scope, TAG, confirm, resolve
+from askmydocs.service.conversations import Conversation, Pending, Scope, TAG, confirm, edit_intent, references, resolve
 from askmydocs.service.rag import IndexUnavailable, Indexes, answer_question, generator
 from askmydocs.service.snapshots import Unavailable, version_summary
 
@@ -48,6 +49,10 @@ def register_query_routes(app, sessions, catalog, *, indexes=None, generate=None
         return project, versions, conversation
 
     def run_query(session, project, versions, conversation, question, scope):
+        if edit_intent(question):
+            require_member(session.actor)
+            conversation.pending = None
+            return {"kind": "edit", "instruction": question, "reference_ids": scope.ids}
         consume(session.actor, "ask", catalog.store)
         selected = [selected_version(versions, identifier) for identifier in scope.ids]
         # Keep prior text as conversational context; always retrieve against this message's selection.
@@ -119,7 +124,13 @@ def register_query_routes(app, sessions, catalog, *, indexes=None, generate=None
         with session.lock:
             project, versions, conversation = current(session, project_id)
             conversation.pending = None
-            scope = resolve(question, versions, conversation.default)
+            if edit_intent(question):
+                require_member(session.actor)
+                if not references(question):
+                    return run_query(session, project, versions, conversation, question, Scope((), False))
+                scope = resolve(question, versions)
+            else:
+                scope = resolve(question, versions, conversation.default)
             if scope.reason:
                 conversation.pending = Pending(question)
                 return picker(conversation, versions, scope)
@@ -132,6 +143,13 @@ def register_query_routes(app, sessions, catalog, *, indexes=None, generate=None
             project, versions, conversation = current(session, project_id)
             if conversation.last_confirmation and conversation.last_confirmation[0] == pending_id:
                 previous = conversation.last_confirmation[1]
+                if previous["kind"] == "edit":
+                    require_member(session.actor)
+                    if set(previous["reference_ids"]) <= {v.id for v in versions}:
+                        return previous
+                    conversation.pending = Pending(previous["instruction"])
+                    scope = resolve(conversation.pending.question, versions)
+                    return picker(conversation, versions, scope, message="A reference version is unavailable.")
                 if {v["id"] for v in previous["turn"]["versions"]} <= {v.id for v in versions}:
                     return previous
                 conversation.pending = Pending(previous["turn"]["question"])
@@ -148,7 +166,7 @@ def register_query_routes(app, sessions, catalog, *, indexes=None, generate=None
                 valid = tuple(i for i in selection.version_ids if i in allowed)
                 return picker(conversation, versions, Scope(valid, scope.comparison), message=str(error))
             result = attempt(session, project, versions, conversation, pending.question, Scope(ids, scope.comparison))
-            if result["kind"] == "answer":
+            if result["kind"] in {"answer", "edit"}:
                 conversation.last_confirmation = (pending_id, result)
             return result
 
