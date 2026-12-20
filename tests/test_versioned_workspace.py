@@ -7,7 +7,7 @@ from askmydocs.projects import Project, ProjectVersion
 from askmydocs.service.api import create_app
 from askmydocs.service.conversations import resolve
 from askmydocs.service.rag import Indexes, passages
-from askmydocs.service.snapshots import Catalog, archive_documents, file_id, version_id
+from askmydocs.service.snapshots import Catalog, archive_documents, version_id
 
 
 V1 = "# Returns\nInternational orders can be returned within 30 days.\n"
@@ -25,6 +25,7 @@ class CopiedStore:
     """Disposable copies of two versions, with the existing store's owner and revision interface."""
 
     def __init__(self):
+        self.version_notes = False
         self.data = {}
         self.notes = {}
         self.add("one", {"policies/returns.md": V1 + EXCEPTION, "shipping.txt": "Delivery takes seven days.\n"})
@@ -74,9 +75,8 @@ class WorkspaceApiTests(unittest.TestCase):
         self.store = CopiedStore()
         self.indexes = Indexes(model=FixtureModel)
         self.prompts = []
-        self.edit_prompts = []
         self.app = create_app(catalog=Catalog(self.store), origin=ORIGIN, oidc=False, serve_ui=False,
-                              indexes=self.indexes, generate=lambda: self.answer, generate_edit=lambda: self.propose)
+                              indexes=self.indexes, generate=lambda: self.answer)
         # This endpoint only exists on the disposable test application.
         from fastapi import Request, Response
         from askmydocs.service.identity import Session
@@ -98,12 +98,6 @@ class WorkspaceApiTests(unittest.TestCase):
         if "FREE PARKING" in prompt:
             return "Unsupported statement without citations."
         return "Answer grounded in the retrieved policy. [1]"
-
-    def propose(self, prompt):
-        import json
-        self.edit_prompts.append(prompt)
-        data = json.loads(prompt.split("Editor input:\n", 1)[1])
-        return json.dumps({"replacement": data["contents"].replace("45 days", "60 days")})
 
     def ask(self, question, path=None):
         response = self.client.post((path or self.path) + "/query", json={"question": question})
@@ -173,57 +167,65 @@ class WorkspaceApiTests(unittest.TestCase):
         self.assertEqual(hunk["later"]["version_label"], "v2")
         self.assertEqual({hit["version_label"] for hit in turn["evidence"]}, {"v1", "v2"})
 
-    def test_review_conflict_and_saving_historical_draft(self):
-        body = {"base_version_id": version_id("one", 1), "expected_revision": 2,
-                "file_id": file_id("policies/returns.md"), "replacement": V1.replace("30", "60") + EXCEPTION,
-                "note": "Restore the exception with a longer window"}
-        review = self.client.post("/api/projects/one/draft/review", json=body)
-        self.assertEqual(review.status_code, 200, review.text)
-        self.assertEqual(review.json()["superseded"], ["policies/returns.md"])
-        self.assertEqual(review.json()["next_number"], 3)
-        saved = self.client.post("/api/projects/one/draft/save", json=body)
+    def test_file_updates_publish_immutable_versions_and_index_unchanged_files(self):
+        path = "/api/projects/one/files/update"
+        self.assertFalse(self.client.get("/api/session").json()["version_notes_enabled"])
+        replace = {"operation": "replace", "expected_revision": 2, "path": "policies/returns.md",
+                   "text": V2.replace("45", "60"), "note": "Notes are disabled"}
+        saved = self.client.post(path, json=replace)
         self.assertEqual(saved.status_code, 201, saved.text)
         self.assertEqual(saved.json()["version"]["label"], "v3")
+        self.assertIsNone(saved.json()["version"]["note"])
         self.assertEqual(saved.json()["index"], "ready")
-        same_draft = self.client.post("/api/projects/one/draft/save", json=body)
-        self.assertEqual(same_draft.status_code, 409)
+        self.assertEqual(self.client.post(path, json=replace).status_code, 409)
+
+        self.store.version_notes = True
+        self.assertTrue(self.client.get("/api/session").json()["version_notes_enabled"])
+        added = self.client.post(path, json={"operation": "add", "expected_revision": 3,
+                                 "path": "policies/exceptions.txt", "text": "No exceptions.",
+                                 "note": "Added exceptions policy"})
+        self.assertEqual(added.status_code, 201, added.text)
+        self.assertEqual(added.json()["version"]["note"], "Added exceptions policy")
+        removed = self.client.post(path, json={"operation": "remove", "expected_revision": 4,
+                                   "path": "policies/exceptions.txt"})
+        self.assertEqual(removed.status_code, 201, removed.text)
+
         for version, days in ((1, 30), (2, 45), (3, 60)):
             result = self.ask(f"@v{version} tell me about returns")["turn"]
             self.assertIn(f"{days} days", result["evidence"][0]["text"])
-        files = self.client.get(f'/api/projects/one/versions/{version_id("one", 3)}/files').json()
-        self.assertEqual({f["path"] for f in files}, {"policies/returns.md", "shipping.txt"})
-        self.assertEqual(self.client.get("/api/projects/one").json()["versions"][0]["note"], body["note"])
-        self.client.post("/api/session/guest")
-        self.assertEqual(self.client.post("/api/projects/one/draft/save", json=body).status_code, 403)
+            self.assertIn("shipping.txt", {hit["path"] for hit in result["evidence"]})
+        for number, added_file in ((4, True), (5, False)):
+            files = self.client.get(f'/api/projects/one/versions/{version_id("one", number)}/files').json()
+            self.assertEqual("policies/exceptions.txt" in {file["path"] for file in files}, added_file)
+        self.assertEqual(self.client.get("/api/projects/one").json()["versions"][1]["note"],
+                         "Added exceptions policy")
 
-    def test_edit_intent_and_ai_proposal_do_not_publish(self):
-        question = "@v1 Edit this document to clarify the return window"
-        turn = self.ask(question)
-        self.assertEqual(turn["kind"], "edit")
-        self.assertEqual(turn["reference_ids"], [version_id("one", 1)])
-        self.assertFalse(self.prompts)
-        exploratory = self.ask("@v2 How would you edit this?")
-        self.assertEqual(exploratory["kind"], "answer")
-        body = {"base_version_id": version_id("one", 2), "expected_revision": 2,
-                "file_id": file_id("policies/returns.md"), "replacement": V2,
-                "instruction": "Extend the return window to 60 days.", "selection": "45 days",
-                "reference_ids": [version_id("one", 1)]}
-        proposal = self.client.post("/api/projects/one/draft/proposal", json=body)
-        self.assertEqual(proposal.status_code, 200, proposal.text)
-        self.assertIn("60 days", proposal.json()["replacement"])
-        self.assertIn("reference_passages", self.edit_prompts[0])
-        self.assertIn("30 days", self.edit_prompts[0])
+    def test_file_updates_reject_invalid_paths_and_guests(self):
+        path = "/api/projects/one/files/update"
+        for name in ("../unsafe.md", "policies/returns.md", "policies.txt/file.pdf", "shipping.txt/nested.md"):
+            with self.subTest(name=name):
+                result = self.client.post(path, json={"operation": "add", "expected_revision": 2,
+                                          "path": name, "text": "Text"})
+                self.assertEqual(result.status_code, 400, result.text)
+        empty = self.client.post("/api/projects/two/files/update", json={"operation": "remove",
+                                 "expected_revision": 1, "path": "other.md"})
+        self.assertEqual(empty.status_code, 201, empty.text)
+        self.assertEqual(empty.json()["index"], "ready")
+        files = self.client.get(f'/api/projects/two/versions/{version_id("two", 2)}/files')
+        self.assertEqual(files.json(), [])
+        original = self.client.get(f'/api/projects/two/versions/{version_id("two", 1)}/files')
+        self.assertEqual([file["path"] for file in original.json()], ["other.md"])
         self.assertEqual(self.store.get(Actor("owner", True), "one").revision, 2)
-        body["replacement"] = proposal.json()["replacement"]
-        saved = self.client.post("/api/projects/one/draft/save", json=body)
-        self.assertEqual(saved.status_code, 201, saved.text)
+        self.client.post("/api/session/guest")
+        guest = self.client.post(path, json={"operation": "remove", "expected_revision": 2, "path": "shipping.txt"})
+        self.assertEqual(guest.status_code, 403)
 
     def test_index_failure_after_save_does_not_create_duplicate_version(self):
         model = self.indexes.model
         self.indexes.model = lambda: (_ for _ in ()).throw(RuntimeError("model unavailable"))
-        body = {"base_version_id": version_id("one", 2), "expected_revision": 2,
-                "file_id": file_id("policies/returns.md"), "replacement": V2.replace("45", "50")}
-        saved = self.client.post("/api/projects/one/draft/save", json=body)
+        body = {"operation": "replace", "expected_revision": 2, "path": "policies/returns.md",
+                "text": V2.replace("45", "50")}
+        saved = self.client.post("/api/projects/one/files/update", json=body)
         self.assertEqual(saved.status_code, 201, saved.text)
         self.assertEqual(saved.json()["index"], "failed")
         self.indexes.model = model

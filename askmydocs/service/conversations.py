@@ -10,11 +10,6 @@ TAG = re.compile(r"(?<![\w@])@v(\d{1,9})(?!\w)", re.IGNORECASE)
 MENTION = re.compile(r"\bversions?\s+(?:v\s*)?(\d{1,9})\b", re.IGNORECASE)
 LIST = re.compile(r"\bversions\s+((?:v?\d{1,9})(?:\s*(?:,|and|&)\s*v?\d{1,9})+)", re.IGNORECASE)
 COMPARISON = re.compile(r"\b(?:compare|differences?|versus|vs)\b|\bwhat (?:has )?changed\b", re.IGNORECASE)
-EDIT = re.compile(
-    r"^\s*(?:(?:@v\d+\s+)+)?(?:please\s+|(?:could|can|would)\s+you\s+)?"
-    r"(?:edit|rewrite|revise|update|change|replace|delete|remove|insert|add)\s+",
-    re.IGNORECASE,
-)
 AMBIGUOUS = re.compile(r"(?<![\w@])@v(?!\d|\w)|\b(?:another|previous|older|earlier) version\b", re.IGNORECASE)
 
 
@@ -27,10 +22,6 @@ class Scope:
     @property
     def minimum(self) -> int:
         return 2 if self.comparison else 1
-
-
-def edit_intent(question: str) -> bool:
-    return bool(EDIT.match(question))
 
 
 def references(question: str) -> list[int]:

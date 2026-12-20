@@ -1,6 +1,6 @@
 # DocTrail
 
-Ask questions about saved document versions, open cited passages, compare snapshots, and save reviewed edits. The React workspace uses FastAPI, MiniLM, Chroma, Auth0 and Supabase.
+Ask questions about saved document versions, open cited passages, compare snapshots, and add, replace, and remove files in new versions. The React workspace uses FastAPI, MiniLM, Chroma, Auth0 and Supabase.
 
 ## Run locally
 
@@ -29,7 +29,7 @@ Set `ASK_DOCS_BACKEND=search` to use version comparisons and retrieved passages 
 | OpenAI | `ASK_DOCS_BACKEND=openai`, `OPENAI_API_KEY` |
 | Gemini | `ASK_DOCS_BACKEND=gemini`, `GEMINI_API_KEY` |
 
-The first configured model is used. Set `OLLAMA_LOCAL_MODELS`, `OLLAMA_CLOUD_MODELS`, or `OPENAI_MODELS` to change the corresponding model list. See [AI edit setup](docs/10-workspace.md#edit-requests-in-chat) for the separate editing controls.
+The first configured model is used. Set `OLLAMA_LOCAL_MODELS`, `OLLAMA_CLOUD_MODELS`, or `OPENAI_MODELS` to change the corresponding model list.
 
 ## Verify and deploy
 

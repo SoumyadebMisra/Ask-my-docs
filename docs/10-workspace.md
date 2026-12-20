@@ -35,25 +35,19 @@ Comparisons order snapshots by saved revision and compare adjacent selected vers
 
 In the sample fixture, compare v1 and v2. Open the returns diff and inspect the earlier line for the removed exception. The shipping file should be absent from the change list.
 
-## Drafts and saving
+## Preview and update files
 
-Click **Edit this file** in a preview to carry its citation into the editor. When the citation is historical, choose that snapshot as the draft base or open the latest file. The left file tree continues to browse whichever saved version you selected. The draft stays in the browser session while you switch modes or projects. Opening a different file in the same project asks before discarding an unsaved draft.
+Open a file from the tree or a citation to preview its text and line numbers. In the latest saved version, signed-in members can replace a file's contents with an uploaded Markdown or text file, remove a file, or add a file using the button at the project root or inside a folder. A replacement keeps the target path. Guests can preview files in their temporary project.
 
-Review compares the proposed whole snapshot against the latest saved revision, so reverting newer files is visible even when you touched only one file. Saving checks the expected revision on the server and again in the existing storage publish transaction. If the revision changed, the draft stays open for another review. The new ZIP is stored before the index is built. If indexing fails, retry the index for that version without saving another copy. Rebuilding includes all unchanged files because it reads the whole snapshot.
+Each confirmation saves one operation as a new immutable snapshot. The server checks ownership, expected revision, UTF-8 text, safe paths and size limits before publishing. A competing save requires reopening the latest version before submitting again. Chroma indexes the complete new snapshot, including unchanged files. If indexing fails, retry that index without creating a version. Chat keeps its current version scope until the user changes it.
 
-For optional notes, apply `supabase/migrations/004_workspace_version_notes.sql` on a staging copy and set `WORKSPACE_VERSION_NOTES=true` on FastAPI. The additive migration leaves older notes null and keeps the original publishing RPC available. Verify an existing copy can be opened before enabling notes on shared storage.
+The version note field appears only if `WORKSPACE_VERSION_NOTES=true` is set on the server. Apply `supabase/migrations/004_workspace_version_notes.sql` before enabling that setting. With notes disabled, the same file actions save versions using the original publishing RPC.
 
-## Edit requests in chat
-
-Imperative requests such as “Edit this document to clarify the return window” enter Edit mode for members. A named file or the open preview supplies the target, or the user chooses a file. Exploratory questions such as “How would you edit this?” stay in Query mode. Explicit references in the request are carried into the AI panel and rechecked before the model receives passages from them.
-
-The proposal uses the current draft, selected text if any, the user's instruction and bounded reference passages. The model returns a replacement for one file. **Apply proposal** changes only the draft, **Discard proposal** closes the suggestion, and **Save as vN** publishes a reviewed snapshot. If the draft changes while a proposal is visible, request a new proposal before applying it.
-
-For local AI editing use `ASK_DOCS_BACKEND=local` with Ollama on localhost. For hosted Gemini editing set `ASK_DOCS_BACKEND=gemini`, the server-side API key and `ASK_DOCS_HOSTED_AI_EDITS=true` where permitted. With generation disabled, manual editing, comparisons and passage retrieval still work.
+To verify, replace a file, add a Markdown or text file to a nested folder, and remove it. Check each new version in history. Preview the removed file in the earlier version, then compare the two versions in chat.
 
 ## Staging and the public cutover
 
-Use the [deployment guide](11-deployment.md) to build and host the React and FastAPI container. Verify copied snapshots, ownership, and the complete edit-to-save path in staging before changing the public URL.
+Use the [deployment guide](11-deployment.md) to build and host the React and FastAPI container. Verify copied snapshots, ownership, and the file-update and save path in staging before changing the public URL.
 
 Browser regression tests use a loopback-only fixture app, disposable snapshots and a deterministic model. They never contact Auth0 or write to Supabase. Build the client, install the Playwright browser and run:
 

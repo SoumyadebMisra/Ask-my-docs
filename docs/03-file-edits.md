@@ -1,5 +1,5 @@
-# 03 Manual and AI file edits
+# 03 File actions
 
-Open a file in Edit mode or select **Edit this file** from a citation. For an earlier version, confirm the version to use as the draft base. Manual edits and applied AI proposals update the draft. **Review save** shows the files that would change. **Save as vN** publishes a new snapshot and builds its search index.
+Click a Markdown or text file in the tree to preview it. Signed-in project owners can update the latest version using **Add file**, **Replace file**, and **Remove file**. Check the path in the confirmation dialog, then choose **Save as vN**.
 
-Use [the workspace guide](10-workspace.md#drafts-and-saving) to verify draft edits, historical changes and index retries.
+Use [the workspace guide](10-workspace.md#preview-and-update-files) to verify nested file actions, historical previews, and index retries.

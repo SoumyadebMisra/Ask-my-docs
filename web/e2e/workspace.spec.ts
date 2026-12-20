@@ -9,7 +9,7 @@ async function ask(page: Page, question: string) {
   await page.getByRole("button", { name: "Send question" }).click();
 }
 
-test("version picker, citation, AI draft and v3 save work in the browser", async ({ page }) => {
+test("version picker, citation, and versioned file changes work in the browser", async ({ page }) => {
   await page.goto("/_fixture/member");
   await expect(page.getByRole("heading", { name: "Project chat" })).toBeVisible();
   await ask(page, "What is the international return policy?");
@@ -50,34 +50,48 @@ test("version picker, citation, AI draft and v3 save work in the browser", async
   const preview = page.getByRole("complementary", { name: "File preview" });
   await expect(preview).toContainText("30 days");
   await expect(preview.locator(".highlight").filter({ hasText: "clearance" })).toBeVisible();
-  await preview.getByRole("button", { name: "Edit this file" }).click();
-  const base = page.getByRole("dialog", { name: "Choose the draft base" });
-  await base.getByRole("button", { name: "Edit from v1" }).click();
-  await expect(page.getByText("Base v1", { exact: true })).toBeVisible();
-  await expect(page.getByText(/Cited passage · v1/)).toBeVisible();
-  await page.getByRole("button", { name: "Back to chat" }).click();
-
-  await ask(page, "@v1 Edit this document to clarify the return window");
-  await base.getByRole("button", { name: "Open latest file" }).click();
-  await expect(page.getByText("Base v2", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Editing instruction")).toHaveValue(/clarify the return window/);
-  await page.getByRole("button", { name: "Propose change" }).click();
-  await page.getByRole("button", { name: "Apply proposal" }).click();
-  await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
-  await expect(page.getByText("Saved v2", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Review save" }).click();
-  await page.getByLabel(/Version note/).fill("Clarify international returns");
-  await page.getByRole("button", { name: "Save as v3" }).click();
+  await expect(preview.getByRole("button", { name: "Replace file" })).toHaveCount(0);
+  await page.getByRole("button", { name: "returns.md", exact: true }).click();
+  await expect(preview).toContainText("45 days");
+  await preview.getByRole("button", { name: "Replace file" }).click();
+  const replace = page.getByRole("dialog", { name: "Replace file" });
+  await expect(replace.getByLabel("Version note")).toHaveCount(0);
+  await replace.getByLabel("Replacement file").setInputFiles({
+    name: "revised.md", mimeType: "text/markdown",
+    buffer: Buffer.from("# Returns\nInternational orders can be returned within 60 days.\n"),
+  });
+  await replace.getByRole("button", { name: "Save as v3" }).click();
   await expect(page.getByRole("heading", { name: "Saved v3" })).toBeVisible();
   await page.getByRole("button", { name: "Compare with base version" }).click();
   await expect(log(page)).toContainText("v2 → v3 · 1 changed file");
   await expect(page.locator(".scope")).toContainText("v2");
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Saved v3" })).toBeVisible();
   await page.getByRole("button", { name: "Query v3" }).click();
   await expect(page.locator(".scope")).toContainText("v3");
   await ask(page, "What is the current return window?");
   await expect(log(page)).toContainText("60 days");
+
+  await page.getByRole("button", { name: "Add file to policies" }).click();
+  const add = page.getByRole("dialog", { name: "Add file" });
+  await add.getByLabel("File to add").setInputFiles({
+    name: "exceptions.txt", mimeType: "text/plain", buffer: Buffer.from("No exceptions."),
+  });
+  await add.getByRole("button", { name: "Save as v4" }).click();
+  await expect(page.getByRole("heading", { name: "Saved v4" })).toBeVisible();
+  const exceptions = page.getByRole("button", { name: "exceptions.txt", exact: true });
+  await exceptions.click();
+  await expect(preview).toContainText("No exceptions.");
+  await preview.getByRole("button", { name: "Remove file" }).click();
+  const remove = page.getByRole("dialog", { name: "Remove file" });
+  await remove.getByRole("button", { name: "Cancel" }).click();
+  await expect(exceptions).toBeVisible();
+  await preview.getByRole("button", { name: "Remove file" }).click();
+  await remove.getByRole("button", { name: "Save as v5" }).click();
+  await expect(page.getByRole("heading", { name: "Saved v5" })).toBeVisible();
+  await expect(exceptions).toHaveCount(0);
+  await page.getByRole("button", { name: /^v4 / }).click();
+  await exceptions.click();
+  await expect(preview).toContainText("No exceptions.");
+  await expect(preview.getByRole("button", { name: "Remove file" })).toHaveCount(0);
 });
 
 test("account menu, theme control, and navigation fit a narrow viewport", async ({ page }) => {
