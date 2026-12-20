@@ -11,20 +11,27 @@ export const errorText = (error: unknown) => error instanceof Error ? error.mess
 
 function Avatar({ actor, signOut }: { actor: Actor; signOut: () => void }) {
   const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(false);
+  const account = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const image = /^https:\/\/lh\d+\.googleusercontent\.com\/\S+$/.test(actor.picture);
-  return <details className="account">
-    <summary className="avatar" aria-label="Account menu" onKeyDown={event => {
-      if (event.key === "Escape") event.currentTarget.parentElement?.removeAttribute("open");
-    }}>
+  useEffect(() => {
+    if (!open) return;
+    function outside(event: PointerEvent) {
+      if (!account.current?.contains(event.target as Node)) setOpen(false);
+    }
+    globalThis.document.addEventListener("pointerdown", outside);
+    return () => globalThis.document.removeEventListener("pointerdown", outside);
+  }, [open]);
+  return <div className="account" ref={account} onKeyDown={event => {
+    if (event.key === "Escape" && open) { setOpen(false); trigger.current?.focus(); }
+  }}>
+    <button type="button" className="avatar" ref={trigger} aria-label="Account menu"
+      aria-expanded={open} aria-controls={open ? "account-actions" : undefined} onClick={() => setOpen(!open)}>
       {image && !failed ? <img alt="" src={actor.picture} referrerPolicy="no-referrer" onError={() => setFailed(true)} /> : Array.from(actor.name.trim())[0]?.toUpperCase() || "?"}
-    </summary>
-    <div className="account-menu" onKeyDown={event => {
-      if (event.key === "Escape") {
-        const details = event.currentTarget.parentElement;
-        details?.removeAttribute("open"); details?.querySelector("summary")?.focus();
-      }
-    }}><strong>{actor.name}</strong><button onClick={signOut}><LogOut size={16} /> Sign out</button></div>
-  </details>;
+    </button>
+    {open && <div className="account-menu" id="account-actions"><strong>{actor.name}</strong><button onClick={signOut}><LogOut size={16} /> Sign out</button></div>}
+  </div>;
 }
 
 type Folder = { files: FileRef[]; folders: Map<string, Folder> };

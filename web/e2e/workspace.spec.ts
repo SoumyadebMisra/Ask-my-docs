@@ -49,7 +49,7 @@ test("version picker, citation, AI draft and v3 save work in the browser", async
   await log(page).locator(".comparison").getByRole("button", { name: /v1 · policies\/returns.md/ }).click();
   const preview = page.getByRole("complementary", { name: "File preview" });
   await expect(preview).toContainText("30 days");
-  await expect(preview.locator(".highlight")).toContainText("clearance");
+  await expect(preview.locator(".highlight").filter({ hasText: "clearance" })).toBeVisible();
   await preview.getByRole("button", { name: "Edit this file" }).click();
   const base = page.getByRole("dialog", { name: "Choose the draft base" });
   await base.getByRole("button", { name: "Edit from v1" }).click();
@@ -91,6 +91,7 @@ test("account menu, theme control, and navigation fit a narrow viewport", async 
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await page.getByRole("button", { name: "Theme: light" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await avatar.click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("button", { name: "Continue as guest" })).toBeVisible();
 });

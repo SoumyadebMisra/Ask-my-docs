@@ -120,6 +120,7 @@ export function Editor({ draft, project, latest, change, saved, query, refresh, 
   const [selection, setSelection] = useState("");
   const [proposal, setProposal] = useState<{ replacement: string; changes: Change[]; input: string }>();
   const [aiProblem, setAiProblem] = useState("");
+  const [exchanges, setExchanges] = useState<{ instruction: string; result: string }[]>([]);
   useEffect(() => {
     if (draft.instruction) {
       setInstruction(draft.instruction);
@@ -197,17 +198,27 @@ export function Editor({ draft, project, latest, change, saved, query, refresh, 
     <details className="ai-panel" open={draft.instruction ? true : undefined}>
       <summary>AI editing</summary>
       <p>Propose a change to this draft, then review the diff before applying it.</p>
+      {exchanges.length > 0 && <ol className="edit-transcript" aria-label="Editing conversation">
+        {exchanges.map((turn, index) => <li key={index}><p>{turn.instruction}</p><small>{turn.result}</small></li>)}
+      </ol>}
       {selection && <p role="status">{selection.length} selected characters will guide the edit.</p>}
       <form onSubmit={event => {
         event.preventDefault();
         setAiProblem(""); setProposal(undefined);
+        setExchanges(previous => [...previous.slice(-5), { instruction: instruction.trim(), result: "Preparing proposal…" }]);
         void request(async () => {
           try {
             const next = await api<{ replacement: string; changes: Change[] }>(path + "/proposal", post({
               ...draftPayload(), instruction, selection, reference_ids: references,
             }));
             setProposal({ ...next, input: draft.text });
-          } catch (error) { setAiProblem((error as Error).message); }
+            setExchanges(previous => previous.map((turn, index) => index === previous.length - 1
+              ? { ...turn, result: next.changes.length ? "Proposal ready for review." : "No changes proposed." } : turn));
+          } catch (error) {
+            setAiProblem((error as Error).message);
+            setExchanges(previous => previous.map((turn, index) => index === previous.length - 1
+              ? { ...turn, result: "Proposal unavailable." } : turn));
+          }
         });
       }}>
         <label>Editing instruction<textarea value={instruction} maxLength={2000} onChange={event => setInstruction(event.target.value)} /></label>

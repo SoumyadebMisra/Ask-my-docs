@@ -42,3 +42,10 @@ jobs:
           npm run build
           npx playwright install --with-deps chromium
           npm run test:browser
+      - name: Keep failure traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workspace-browser-results
+          path: web/test-results
+          if-no-files-found: ignore
