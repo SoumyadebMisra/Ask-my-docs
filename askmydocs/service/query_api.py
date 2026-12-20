@@ -80,8 +80,9 @@ def register_query_routes(app, sessions, catalog, *, indexes=None, generate=None
     def attempt(session, project, versions, conversation, question, scope):
         try:
             return run_query(session, project, versions, conversation, question, scope)
-        except Unavailable:
+        except Unavailable as error:
             _, refreshed = catalog.versions(session.actor, project.id, session.temporary)
+            refreshed = [version for version in refreshed if version.id != error.snapshot_id]
             available = {version.id for version in refreshed}
             preserved = tuple(item for item in scope.ids if item in available)
             conversation.pending = conversation.pending or Pending(question)

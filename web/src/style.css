@@ -187,3 +187,4 @@ dialog > p { margin: .7rem 0; }
   .edit-workspace { grid-template-columns: 1fr; }
   .ai-panel, .ai-panel[open] { width: auto; max-width: none; margin: 0 .9rem .9rem; }
 }
+.preview .source { max-height: calc(100dvh - 9rem); }

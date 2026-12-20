@@ -4,8 +4,8 @@ import { api, ApiError, post, projectPath, versionPath, type Change, type Citati
 
 type Selection = Pick<Picker, "versions" | "selected" | "minimum" | "reason"> & { pending_id?: string; question?: string };
 
-function VersionPicker({ selection, close, confirm, busy }: {
-  selection: Selection; close: () => void; confirm: (versions: string[]) => void; busy: boolean;
+function VersionPicker({ selection, close, confirm, busy, problem, retry }: {
+  selection: Selection; close: () => void; confirm: (versions: string[]) => void; busy: boolean; problem?: Error; retry?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [chosen, setChosen] = useState(selection.selected);
@@ -19,6 +19,7 @@ function VersionPicker({ selection, close, confirm, busy }: {
       <h2 id="version-picker-title">Choose query versions</h2>
       <p>{selection.reason}</p>
       {selection.question && <blockquote>{selection.question}</blockquote>}
+      {problem && <p className="query-error" role="alert">{problem.message} {retry && <button type="button" disabled={busy} onClick={retry}>Retry index</button>}</p>}
       <fieldset>
         <legend>Available versions</legend>
         {selection.versions.map(version => <label key={version.id} className="pick-option">
@@ -93,6 +94,7 @@ export function Query({ project, versions, cite, action, visible, edit }: {
   const [option, setOption] = useState(0);
   const [suggesting, setSuggesting] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const transcript = useRef<HTMLDivElement>(null);
   const handled = useRef<number>(0);
 
   useEffect(() => {
@@ -102,6 +104,10 @@ export function Query({ project, versions, cite, action, visible, edit }: {
     }).catch(error => { if (current) setProblem(error); });
     return () => { current = false; };
   }, [root]);
+
+  useEffect(() => {
+    if (visible && transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
+  }, [conversation?.turns.length, visible]);
 
   function accept(result: QueryResult) {
     if (result.kind === "selection") { setSelection(result); return; }
@@ -143,6 +149,16 @@ export function Query({ project, versions, cite, action, visible, edit }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [action, conversation, visible]);
 
+  function retryIndex() {
+    if (!(problem instanceof ApiError) || !problem.versionId) return;
+    const failed = problem.versionId;
+    void request(async () => {
+      await api(versionPath(project, failed) + "/index", post());
+      if (selection?.pending_id) accept(await api<QueryResult>(root + "/pending/" + selection.pending_id, post({ version_ids: selection.selected })));
+      else if (question.trim()) accept(await api<QueryResult>(root + "/query", post({ question })));
+    });
+  }
+
   function changePicker() {
     setSelection({ versions, minimum: 1, selected: conversation?.default.length ? conversation.default : versions.slice(0, 1).map(v => v.id), reason: "Use these versions for questions without an explicit reference." });
   }
@@ -169,17 +185,13 @@ export function Query({ project, versions, cite, action, visible, edit }: {
     <div className="chat-head"><h1>Project chat</h1><button className="quiet" disabled={busy || !conversation} onClick={() => request(async () => {
       setConversation(await api<Conversation>(root + "/reset", post())); setQuestion(""); setSelection(undefined);
     })}><Plus size={16} /> New chat</button></div>
-    <div className="transcript" role="log" aria-label="Conversation">
+    <div className="transcript" ref={transcript} role="log" aria-label="Conversation">
       {!conversation?.turns.length && <div className="empty"><span className="empty-icon"><MessageSquare size={24} /></span><h2>What do you want to verify?</h2><p>Ask a question or type @ to select a saved version.</p></div>}
       {conversation?.turns.map(turn => <Answer key={turn.id} turn={turn} cite={cite} persist={ids => { void request(() => setScope(ids)); }} />)}
       {busy && <p className="status" role="status">Finding evidence…</p>}
     </div>
     <div className="composer">
-      {problem && <div role="alert" className="query-error">{problem.message}{problem instanceof ApiError && problem.versionId && <button onClick={() => request(async () => {
-        await api(versionPath(project, problem.versionId!) + "/index", post());
-        if (selection?.pending_id) accept(await api<QueryResult>(root + "/pending/" + selection.pending_id, post({version_ids: selection.selected})));
-        else if (question.trim()) accept(await api<QueryResult>(root + "/query", post({question})));
-      })}>Retry index</button>}</div>}
+      {problem && !selection && <div role="alert" className="query-error">{problem.message}{problem instanceof ApiError && problem.versionId && <button onClick={retryIndex}>Retry index</button>}</div>}
       <div className="scope"><GitBranch size={15} /><span>Follow-ups</span>
         {conversation?.default.map(id => <span className="chip" key={id}>{versions.find(v => v.id === id)?.label ?? id.split(":").at(-1)}</span>)}
         <button className="quiet small" onClick={changePicker}><SlidersHorizontal size={14} /> {conversation?.default.length ? "Change versions" : "Choose versions"}</button>
@@ -197,7 +209,9 @@ export function Query({ project, versions, cite, action, visible, edit }: {
         </ul>}
       </form>
     </div>
-    {visible && selection && <VersionPicker selection={selection} busy={busy} close={() => setSelection(undefined)} confirm={ids => request(async () => {
+    {visible && selection && <VersionPicker selection={selection} busy={busy} problem={problem}
+      retry={problem instanceof ApiError && problem.versionId ? retryIndex : undefined}
+      close={() => { setSelection(undefined); setProblem(undefined); }} confirm={ids => request(async () => {
       if (selection.pending_id) {
         const pendingPath = root + "/pending/" + selection.pending_id;
         setSelection({ ...selection, selected: ids });

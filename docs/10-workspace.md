@@ -50,3 +50,27 @@ Imperative requests such as â€œEdit this document to clarify the return windowâ€
 The proposal uses the current draft, selected text if any, the user's instruction and bounded reference passages. The model returns a replacement for one file. **Apply proposal** changes only the draft, **Discard proposal** closes the suggestion, and **Save as vN** publishes a reviewed snapshot. If the draft changes while a proposal is visible, request a new proposal before applying it.
 
 For local AI editing use `ASK_DOCS_BACKEND=local` with Ollama on localhost. For hosted Gemini editing set `ASK_DOCS_BACKEND=gemini`, the server-side API key and `ASK_DOCS_HOSTED_AI_EDITS=true` where permitted. With generation disabled, manual editing, comparisons and passage retrieval still work.
+
+## Staging and the public cutover
+
+Build with `docker build -f Dockerfile.workspace -t ask-my-docs-workspace .`. Run the image with your staging environment on port 8000. It serves the React build and FastAPI from one origin. Only the server receives the model provider and storage credentials.
+
+Use a single API worker for this first deployment. Sessions, temporary uploads, conversation scope and the Chroma cache are process-local. A restart clears those, while saved project ZIPs and the version catalog remain in Supabase. The API rebuilds indexes from snapshots. An instance must have room for the CPU embedding model and its cache. Confirm memory usage while indexing the largest supported upload in staging.
+
+Before connecting the workspace to a shared store:
+
+1. Copy a disposable set of existing project catalog rows and ZIPs to a separate staging Supabase project, preserving project IDs, owner keys, object paths, and revision numbers. Use migrations 001 through 003 there if the target does not have them yet. Apply 004 and optionally enable `WORKSPACE_VERSION_NOTES=true`. Keep the cleanup function scheduled in the correct environment.
+2. Set `WORKSPACE_ORIGIN` to the staging HTTPS URL and `WORKSPACE_OIDC_SECRET` to a new random secret. Set Auth0 and Supabase settings on the server. Add the exact staging `/auth/callback` URL in Auth0. Reuse the same Auth0 tenant and connections so existing issuer and subject keys still match.
+3. Run the smoke scenario with two authorized accounts and a guest. Confirm the v1 and v2 copies match Streamlit, Google and password sign-in open the correct account, and the guest cannot save. Save a disposable v3 and verify the original two source links still open. Check refresh behavior, index retry, and mobile navigation. Serve through HTTPS with a request body limit of 13 MiB.
+4. Keep the public Streamlit app pointed at its existing branch and entry point during verification. Switch traffic only after staging passes. To roll back, route visitors back to Streamlit. Its RPC and version history remain compatible with snapshots produced by this workspace.
+
+Browser regression tests use a loopback-only fixture app, disposable snapshots and a deterministic model. They never contact Auth0 or write to Supabase. Build the client, install the Playwright browser and run:
+
+```sh
+npm --prefix web ci
+npm --prefix web run build
+npm --prefix web exec -- playwright install chromium
+npm --prefix web run test:browser
+```
+
+Use `WORKSPACE_TEST_BROWSER=firefox` after installing Playwright Firefox to exercise the other browser engine.

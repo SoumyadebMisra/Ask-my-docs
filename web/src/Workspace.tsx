@@ -13,10 +13,17 @@ function Avatar({ actor, signOut }: { actor: Actor; signOut: () => void }) {
   const [failed, setFailed] = useState(false);
   const image = /^https:\/\/lh\d+\.googleusercontent\.com\/\S+$/.test(actor.picture);
   return <details className="account">
-    <summary className="avatar" aria-label="Account menu">
+    <summary className="avatar" aria-label="Account menu" onKeyDown={event => {
+      if (event.key === "Escape") event.currentTarget.parentElement?.removeAttribute("open");
+    }}>
       {image && !failed ? <img alt="" src={actor.picture} referrerPolicy="no-referrer" onError={() => setFailed(true)} /> : Array.from(actor.name.trim())[0]?.toUpperCase() || "?"}
     </summary>
-    <div className="account-menu"><strong>{actor.name}</strong><button onClick={signOut}><LogOut size={16} /> Sign out</button></div>
+    <div className="account-menu" onKeyDown={event => {
+      if (event.key === "Escape") {
+        const details = event.currentTarget.parentElement;
+        details?.removeAttribute("open"); details?.querySelector("summary")?.focus();
+      }
+    }}><strong>{actor.name}</strong><button onClick={signOut}><LogOut size={16} /> Sign out</button></div>
   </details>;
 }
 
@@ -228,7 +235,7 @@ export function Workspace() {
       <select aria-label="Project" value={projectId} onChange={e => { setProjectId(e.target.value); setMode("Query"); setError(""); }}>
         <option value="" disabled>Select a project</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select>
-      <span className="saved-version"><GitBranch size={15} /> {catalog ? `Saved v${catalog.project.revision}` : "No project"}</span>
+      <span className="saved-version"><GitBranch size={15} /> {catalog ? `${session.actor.member ? "Saved" : "Temporary"} v${catalog.project.revision}` : "No project"}</span>
       <nav className="mode" aria-label="Workspace mode">
         <button aria-pressed={mode === "Query"} onClick={() => setMode("Query")}><MessageSquare size={15} /> Query</button>
         <button disabled={!session.actor.member} aria-pressed={mode === "Edit"} onClick={() => setMode("Edit")}><Pencil size={15} /> Edit</button>
@@ -254,13 +261,13 @@ export function Workspace() {
         </li>)}</ul>
       </aside>
       <main className="canvas" aria-busy={loading}>
-        {catalog && <Query key={projectId} project={projectId} versions={catalog.versions} visible={mode === "Query"} action={queryAction} edit={startHandoff} cite={item => void open({ id: item.file_id, path: item.path }, item)} />}
+        {catalog?.project.id === projectId && <Query key={projectId} project={projectId} versions={catalog.versions} visible={mode === "Query"} action={queryAction} edit={startHandoff} cite={item => void open({ id: item.file_id, path: item.path }, item)} />}
         {catalog && mode === "Edit" && draft && <Suspense fallback={<p role="status">Loading editor…</p>}><Editor key={projectId + draft.source.version.id + draft.source.id}
           draft={draft} project={projectId} latest={catalog.project.revision} versions={catalog.versions}
           change={text => setDrafts(previous => ({ ...previous, [projectId]: { ...previous[projectId], text } }))}
           saved={async result => {
             if (activeProject.current === projectId) setSaveResult(result);
-            setDrafts(previous => ({ ...previous, [projectId]: { ...draft, source: { ...draft.source, text: draft.text } } }));
+            setDrafts(previous => ({ ...previous, [projectId]: { ...draft, expectedRevision: result.version.number, source: { ...draft.source, version: result.version, text: draft.text } } }));
             await refreshCatalog();
           }}
           result={saveResult} indexReady={() => setSaveResult(previous => previous && { ...previous, index: "ready" })}

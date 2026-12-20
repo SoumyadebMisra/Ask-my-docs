@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from uuid import uuid4
 
+from requests import HTTPError
+
 from askmydocs.auth import Actor, require_member
 from askmydocs.projects import MAX_SNAPSHOT_BYTES, Project, ProjectStore
 from askmydocs.uploads import upload_budget, zipped_documents
@@ -12,7 +14,9 @@ from askmydocs.workspace import Workspace
 
 
 class Unavailable(ValueError):
-    pass
+    def __init__(self, message: str, snapshot_id: str | None = None):
+        super().__init__(message)
+        self.snapshot_id = snapshot_id
 
 
 @dataclass(frozen=True)
@@ -118,7 +122,11 @@ class Catalog:
             try:
                 _, data = self.store.open(actor, project.id, version=version.number)
             except ValueError as error:
-                raise Unavailable(str(error)) from error
+                raise Unavailable(str(error), version.id) from error
+            except HTTPError as error:
+                if error.response is not None and error.response.status_code in (404, 410):
+                    raise Unavailable("The saved snapshot file is unavailable.", version.id) from error
+                raise
             return read_archive(data)
         if not actor.member and temporary is not None and project.id == temporary.project.id:
             return read_archive(temporary.data, member=False)
