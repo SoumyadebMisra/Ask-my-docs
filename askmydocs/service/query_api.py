@@ -1,0 +1,190 @@
+"""Conversation routes. One project owns each conversation and pending question."""
+
+from uuid import uuid4
+
+from fastapi import HTTPException, Request
+from pydantic import BaseModel, Field
+
+from askmydocs.service.comparison import changed_evidence, compare_snapshots, model_diff
+from askmydocs.auth import require_member
+from askmydocs.limits import consume
+from askmydocs.service.conversations import Conversation, Pending, Scope, TAG, confirm, edit_intent, references, resolve
+from askmydocs.service.rag import IndexUnavailable, Indexes, answer_question, generator
+from askmydocs.service.snapshots import Unavailable, version_summary
+
+
+def selected_version(versions, snapshot_id: str):
+    version = next((item for item in versions if item.id == snapshot_id), None)
+    if version is None:
+        raise Unavailable("This saved version is unavailable or has expired.")
+    return version
+
+
+class Question(BaseModel):
+    question: str = Field(min_length=1, max_length=4_000)
+
+
+class Selection(BaseModel):
+    version_ids: list[str] = Field(min_length=1, max_length=10)
+
+
+def picker(conversation, versions, scope, *, message=None):
+    suggested = scope.ids or tuple(v.id for v in versions[:1])
+    return {
+        "kind": "selection", "pending_id": conversation.pending.id,
+        "question": conversation.pending.question, "minimum": scope.minimum,
+        "selected": suggested, "reason": message or scope.reason,
+        "versions": [version_summary(version) for version in versions],
+    }
+
+
+def register_query_routes(app, sessions, catalog, *, indexes=None, generate=None):
+    indexes = indexes or Indexes()
+    if generate is None:
+        generate = lambda: generator()
+
+    def current(session, project_id):
+        project, versions = catalog.versions(session.actor, project_id, session.temporary)
+        conversation = session.conversations.setdefault(project_id, Conversation())
+        return project, versions, conversation
+
+    def run_query(session, project, versions, conversation, question, scope):
+        if edit_intent(question):
+            require_member(session.actor)
+            conversation.pending = None
+            return {"kind": "edit", "instruction": question, "reference_ids": scope.ids}
+        consume(session.actor, "ask", catalog.store)
+        selected = [selected_version(versions, identifier) for identifier in scope.ids]
+        # Keep prior text as conversational context; always retrieve against this message's selection.
+        clean = TAG.sub("", question).strip() or question
+        search_text = clean
+        if len(clean.split()) < 12 and conversation.turns:
+            search_text += "\nEarlier topics: " + " ".join(turn["question"][:250] for turn in conversation.turns[-3:])
+        evidence = []
+        snapshots = []
+        for version in selected:
+            documents = catalog.load(session.actor, project, version, session.temporary)
+            snapshots.append((version, documents))
+            evidence.extend(indexes.retrieve(version, documents, search_text))
+        comparison = compare_snapshots(snapshots, [item["path"] for item in evidence]) if scope.comparison else []
+        diff_passages = changed_evidence(comparison)
+        answer, citations, warning = answer_question(
+            question, [*diff_passages, *evidence], conversation.turns, generate(), model_diff(comparison),
+        )
+        turn = {"id": uuid4().hex, "question": question, "answer": answer, "evidence": evidence,
+                "citations": citations, "versions": [version_summary(version) for version in selected],
+                "warning": warning, "comparison": comparison}
+        conversation.record(turn, scope.ids)
+        return {"kind": "answer", "turn": turn, "default": conversation.default}
+
+    def attempt(session, project, versions, conversation, question, scope):
+        try:
+            return run_query(session, project, versions, conversation, question, scope)
+        except Unavailable as error:
+            _, refreshed = catalog.versions(session.actor, project.id, session.temporary)
+            refreshed = [version for version in refreshed if version.id != error.snapshot_id]
+            available = {version.id for version in refreshed}
+            preserved = tuple(item for item in scope.ids if item in available)
+            conversation.pending = conversation.pending or Pending(question)
+            return picker(conversation, refreshed, Scope(preserved, scope.comparison),
+                          message="A selected snapshot became unavailable. Choose the versions to use.")
+
+    @app.get("/api/projects/{project_id}/conversation")
+    def get_conversation(request: Request, project_id: str):
+        session = sessions.get(request)
+        with session.lock:
+            _, versions, conversation = current(session, project_id)
+            pending = conversation.pending
+            return {**conversation.summary(), "pending": (
+                picker(conversation, versions, resolve(pending.question, versions, conversation.default))
+                if pending else None
+            )}
+
+    @app.post("/api/projects/{project_id}/conversation/reset")
+    def reset_conversation(request: Request, project_id: str):
+        session = sessions.get(request)
+        with session.lock:
+            current(session, project_id)
+            conversation = session.conversations[project_id] = Conversation()
+            return conversation.summary()
+
+    @app.post("/api/projects/{project_id}/conversation/scope")
+    def set_scope(request: Request, project_id: str, selection: Selection):
+        session = sessions.get(request)
+        with session.lock:
+            _, versions, conversation = current(session, project_id)
+            conversation.default = confirm(selection.version_ids, versions)
+            return {"default": conversation.default}
+
+    @app.post("/api/projects/{project_id}/conversation/query")
+    def query(request: Request, project_id: str, payload: Question):
+        question = payload.question.strip()
+        if not question:
+            raise ValueError("Enter a question first.")
+        session = sessions.get(request)
+        with session.lock:
+            project, versions, conversation = current(session, project_id)
+            conversation.pending = None
+            if edit_intent(question):
+                require_member(session.actor)
+                if not references(question):
+                    return run_query(session, project, versions, conversation, question, Scope((), False))
+                scope = resolve(question, versions)
+            else:
+                scope = resolve(question, versions, conversation.default)
+            if scope.reason:
+                conversation.pending = Pending(question)
+                return picker(conversation, versions, scope)
+            return attempt(session, project, versions, conversation, question, scope)
+
+    @app.post("/api/projects/{project_id}/conversation/pending/{pending_id}")
+    def confirm_query(request: Request, project_id: str, pending_id: str, selection: Selection):
+        session = sessions.get(request)
+        with session.lock:
+            project, versions, conversation = current(session, project_id)
+            if conversation.last_confirmation and conversation.last_confirmation[0] == pending_id:
+                previous = conversation.last_confirmation[1]
+                if previous["kind"] == "edit":
+                    require_member(session.actor)
+                    if set(previous["reference_ids"]) <= {v.id for v in versions}:
+                        return previous
+                    conversation.pending = Pending(previous["instruction"])
+                    scope = resolve(conversation.pending.question, versions)
+                    return picker(conversation, versions, scope, message="A reference version is unavailable.")
+                if {v["id"] for v in previous["turn"]["versions"]} <= {v.id for v in versions}:
+                    return previous
+                conversation.pending = Pending(previous["turn"]["question"])
+                scope = resolve(conversation.pending.question, versions, conversation.default)
+                return picker(conversation, versions, scope, message="A previously selected snapshot is unavailable.")
+            pending = conversation.pending
+            if pending is None or pending.id != pending_id:
+                raise HTTPException(409, "That pending question was replaced. Send the question again.")
+            scope = resolve(pending.question, versions, conversation.default)
+            try:
+                ids = confirm(selection.version_ids, versions, minimum=scope.minimum)
+            except ValueError as error:
+                allowed = {v.id for v in versions}
+                valid = tuple(i for i in selection.version_ids if i in allowed)
+                return picker(conversation, versions, Scope(valid, scope.comparison), message=str(error))
+            result = attempt(session, project, versions, conversation, pending.question, Scope(ids, scope.comparison))
+            if result["kind"] in {"answer", "edit"}:
+                conversation.last_confirmation = (pending_id, result)
+            return result
+
+    @app.get("/api/projects/{project_id}/versions/{snapshot_id}/index")
+    def index_status(request: Request, project_id: str, snapshot_id: str):
+        session = sessions.get(request)
+        _, versions = catalog.versions(session.actor, project_id, session.temporary)
+        version = selected_version(versions, snapshot_id)
+        return {"status": indexes.status(version.id)}
+
+    @app.post("/api/projects/{project_id}/versions/{snapshot_id}/index")
+    def retry_index(request: Request, project_id: str, snapshot_id: str):
+        session = sessions.get(request)
+        project, versions = catalog.versions(session.actor, project_id, session.temporary)
+        version = selected_version(versions, snapshot_id)
+        consume(session.actor, "index", catalog.store)
+        indexes.build(version, catalog.load(session.actor, project, version, session.temporary))
+        return {"status": "ready"}
+
+    return indexes

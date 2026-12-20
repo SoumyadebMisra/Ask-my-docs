@@ -17,6 +17,10 @@ Try **Try sample documents**, then ask “How long do I have to send back an ove
 
 Run the tests with `.venv/bin/python -m unittest discover -s tests -v`.
 
+## Versioned workspace preview
+
+The React and FastAPI workspace is a separate entry point for comparing saved versions and editing from cited evidence. See the [workspace guide](docs/10-workspace.md) to run the preview and verify it against staging copies before switching the public app.
+
 ## Project workspace
 
 From the home page, choose **Log in**, **Sign up**, or **Continue as guest**. Guests can upload a temporary folder and use cited search. Signed-in members can save up to five private projects, preview and approve edits, and export the revised folder as a ZIP. Saved projects expire 30 days after upload. Approved edits are saved as new versions. Open **Version history** to inspect, export, or restore an earlier snapshot.

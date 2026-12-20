@@ -225,3 +225,8 @@ __marimo__/
 # Local document indexes
 .chroma-index/
 .chroma-playground/
+
+# React workspace
+web/node_modules/
+web/test-results/
+web/playwright-report/

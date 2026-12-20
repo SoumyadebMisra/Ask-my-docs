@@ -34,10 +34,16 @@ class ProjectVersion:
     published_at: str
     size_bytes: int
     object_path: str
+    note: str | None = None
+
+
+class ProjectConflict(ValueError):
+    pass
 
 
 class ProjectStore:
-    def __init__(self, url: str, key: str):
+    def __init__(self, url: str, key: str, *, version_notes: bool = False):
+        self.version_notes = version_notes
         base = urlsplit(url)
         if base.scheme != "https" or not base.hostname or not base.hostname.endswith(".supabase.co"):
             raise ValueError("Set SUPABASE_URL to your hosted Supabase project URL.")
@@ -61,7 +67,7 @@ class ProjectStore:
             if message == "project_limit":
                 raise ValueError("You already have five saved projects.")
             if message == "project_conflict":
-                raise ValueError("This project changed or expired. Reopen it before saving.")
+                raise ProjectConflict("This project changed or expired. Reopen it before saving.")
             if message == "version_limit":
                 raise ValueError("This project has reached its 10-version limit. Remove an older version before saving.")
             if message == "storage_limit":
@@ -105,7 +111,7 @@ class ProjectStore:
             "retire_at": "gt.now",
             "version": f"eq.{version}" if version is not None else "not.is.null",
             "order": "version.desc",
-            "select": "version,published_at,size_bytes,object_path",
+            "select": "version,published_at,size_bytes,object_path" + (",note" if self.version_notes else ""),
         }
         rows = self._request("GET", "/rest/v1/workspace_blobs", params=params).json()
         return [ProjectVersion(**row) for row in rows]
@@ -148,14 +154,20 @@ class ProjectStore:
             "p_owner": require_member(actor), "p_project": project_id, "p_version": version,
         })
 
-    def save(self, actor: Actor, project_id: str, revision: int, data: bytes) -> Project:
+    def save(self, actor: Actor, project_id: str, revision: int, data: bytes, *, note: str = "") -> Project:
+        if note and not self.version_notes:
+            raise ValueError("Version notes are unavailable until the optional notes migration is enabled.")
         if len(data) > MAX_SNAPSHOT_BYTES:
             raise ValueError("The project ZIP is too large to save.")
         args = {"p_owner": require_member(actor), "p_project": project_id, "p_revision": revision}
         path = self._rpc("stage_workspace_blob", {**args, "p_size": len(data)})
         self._request("POST", f"/storage/v1/object/{BUCKET}/{path}", data=data,
                       extra_headers={"Content-Type": "application/zip"})
-        row = self._rpc("publish_workspace_blob", {**args, "p_path": path})
+        publish = {**args, "p_path": path}
+        if note:
+            row = self._rpc("publish_workspace_blob_with_note", {**publish, "p_note": note})
+        else:
+            row = self._rpc("publish_workspace_blob", publish)
         return Project.from_row(row)
 
     def create(self, actor: Actor, name: str, data: bytes) -> Project:
@@ -176,4 +188,4 @@ class ProjectStore:
 
 def configured_store() -> ProjectStore | None:
     url, key = setting("SUPABASE_URL").strip(), setting("SUPABASE_SECRET_KEY").strip()
-    return ProjectStore(url, key) if url and key else None
+    return ProjectStore(url, key, version_notes=setting("WORKSPACE_VERSION_NOTES") == "true") if url and key else None

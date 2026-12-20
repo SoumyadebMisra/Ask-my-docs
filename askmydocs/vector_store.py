@@ -23,6 +23,10 @@ def index_folder(
     max_words: int = 8, overlap_words: int = 0, max_chunks: int | None = None,
 ) -> int:
     chunks = load_chunks(folder, max_words=max_words, overlap_words=overlap_words)
+    return index_chunks(collection, model, chunks, max_chunks=max_chunks)
+
+
+def index_chunks(collection, model, chunks: list[dict], *, max_chunks: int | None = None) -> int:
     if max_chunks is not None and len(chunks) > max_chunks:
         raise ValueError(f"Upload a smaller folder. The index supports up to {max_chunks:,} passages.")
     if not chunks:
@@ -32,7 +36,8 @@ def index_folder(
     embeddings = model.encode(documents)
     metadatas = [{
         'source': chunk['source'],
-        'chunk_index': chunk['chunk_index']
+        'chunk_index': chunk['chunk_index'],
+        **{key: chunk[key] for key in ('start_line', 'end_line') if key in chunk},
     } for chunk in chunks]
     collection.upsert(ids=ids, 
                       embeddings=embeddings, 

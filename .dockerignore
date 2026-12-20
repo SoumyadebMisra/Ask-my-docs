@@ -1,0 +1,15 @@
+.git
+.vscode
+.venv
+.env
+.env.*
+.streamlit/secrets.toml
+web/node_modules
+web/dist
+web/playwright-report
+web/test-results
+__pycache__
+**/__pycache__
+*.log
+.chroma-index
+.chroma-playground

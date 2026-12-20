@@ -22,9 +22,11 @@ class EditDraft:
         ))
 
 
-def editor_prompt(source: str, original: str, instruction: str) -> str:
+def editor_prompt(source: str, original: str, instruction: str, *, selection="", references=()) -> str:
     data = json.dumps(
-        {"file": source, "contents": original, "requested_change": instruction},
+        {"file": source, "contents": original, "requested_change": instruction,
+         **({"selected_text": selection} if selection else {}),
+         **({"reference_passages": references} if references else {})},
         ensure_ascii=False,
     )
     return (
@@ -54,17 +56,22 @@ def ai_draft(workspace, source: str, instruction: str, generate) -> EditDraft:
     original = workspace.file(source).read_bytes().decode("utf-8")
     if len(original.encode("utf-8")) > 24_000:
         raise ValueError("Use manual editing for files larger than 24 KB.")
-    try:
-        result = json.loads(generate(editor_prompt(source, original, instruction)))
-        replacement = result["replacement"]
-        if not isinstance(replacement, str) or set(result) != {"replacement"}:
-            raise ValueError()
-    except (TypeError, ValueError, KeyError) as error:
-        raise ValueError("The model did not return a valid edit. Try again or edit manually.") from error
+    replacement = replacement_from_response(generate(editor_prompt(source, original, instruction)))
     draft = draft_edit(workspace, source, replacement)
     if draft.original != original:
         raise ValueError("The file changed while the model was preparing its edit.")
     return draft
+
+
+def replacement_from_response(response: str) -> str:
+    try:
+        result = json.loads(response)
+        replacement = result["replacement"]
+        if not isinstance(replacement, str) or set(result) != {"replacement"}:
+            raise ValueError()
+        return replacement
+    except (TypeError, ValueError, KeyError) as error:
+        raise ValueError("The model did not return a valid edit. Try again or edit manually.") from error
 
 
 def check_draft(workspace, draft: EditDraft) -> None:
