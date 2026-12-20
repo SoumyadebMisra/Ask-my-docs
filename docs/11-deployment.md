@@ -1,6 +1,6 @@
 # 11 Deploy React and FastAPI
 
-The production container builds React once and serves the compiled assets and API from the same FastAPI process. Browser requests use the app's own origin. The image caches MiniLM during the build so searches can embed documents without contacting Hugging Face at runtime.
+The repository-root `Dockerfile` is the build entry point. The production container builds React once and serves the compiled assets and API from the same FastAPI process. Browser requests use the app's own origin. The image caches MiniLM during the build so searches can embed documents without contacting Hugging Face at runtime.
 
 ## Render staging
 
@@ -23,7 +23,7 @@ The smoke test creates a temporary guest project, retrieves its policy using Min
 ## Run the image locally or on another Docker host
 
 ```sh
-docker build -f Dockerfile.workspace -t doctrail .
+docker build -t doctrail .
 docker run --rm --env PORT=8000 --env WORKSPACE_ORIGIN=http://localhost:8000 \
   --publish 8000:8000 doctrail
 ```

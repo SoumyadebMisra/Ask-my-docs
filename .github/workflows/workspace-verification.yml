@@ -9,7 +9,7 @@ on:
       - 'tests/**'
       - 'web/**'
       - 'requirements.txt'
-      - 'Dockerfile.workspace'
+      - 'Dockerfile'
       - 'scripts/smoke_workspace.py'
       - '.github/workflows/workspace-verification.yml'
 
@@ -62,7 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build deployment image
-        run: docker build -f Dockerfile.workspace -t doctrail:smoke .
+        run: docker build -t doctrail:smoke .
       - name: Smoke test with Render Free limits
         run: |
           docker run --detach --name workspace-smoke --memory 512m --memory-swap 512m --cpus 0.1 \

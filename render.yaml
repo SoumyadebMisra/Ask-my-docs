@@ -3,7 +3,7 @@ services:
     name: doctrail-staging
     branch: workspace-deployment
     runtime: docker
-    dockerfilePath: ./Dockerfile.workspace
+    dockerfilePath: ./Dockerfile
     plan: free
     autoDeployTrigger: checksPass
     healthCheckPath: /api/health
