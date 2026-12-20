@@ -3,7 +3,7 @@ import { BookOpen, FileText, FileUp, FolderClosed, GitBranch, History, LogOut, M
 import { Query, type QueryAction } from "./Query";
 import { FileUpdateDialog, type FileAction, type FileUpdate, type SavedVersion } from "./FileUpdate";
 import { zipSync } from "fflate";
-import { api, post, projectPath, versionPath, type Actor, type Citation, type Catalog, type Document, type FileRef, type Project, type Session, type Version } from "./api";
+import { api, chatsPath, post, projectPath, versionPath, type Actor, type Citation, type Catalog, type Chat, type Document, type FileRef, type Project, type Session, type Version } from "./api";
 
 export const errorText = (error: unknown) => error instanceof Error ? error.message : "Something went wrong.";
 
@@ -109,6 +109,10 @@ export function Workspace() {
   const [saveResult, setSaveResult] = useState<SavedVersion>();
   const [indexing, setIndexing] = useState(false);
   const [queryAction, setQueryAction] = useState<QueryAction>();
+  const [chats, setChats] = useState<Chat[]>([]);
+  const [chatId, setChatId] = useState("");
+  const [chatError, setChatError] = useState("");
+  const [creatingChat, setCreatingChat] = useState(false);
   const actionId = useRef(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -133,6 +137,7 @@ export function Workspace() {
   useEffect(() => {
     setCatalog(undefined); setVersion(undefined); setDocument(undefined); setFiles([]);
     setFileAction(undefined); setSaveResult(undefined); setQueryAction(undefined);
+    setChats([]); setChatId(""); setChatError(""); setCreatingChat(false);
     if (!projectId) return;
     let current = true;
     setLoading(true);
@@ -150,6 +155,43 @@ export function Workspace() {
       .catch(e => { if (current) setError(errorText(e)); });
     return () => { current = false; };
   }, [projectId, version, catalog]);
+
+  useEffect(() => {
+    if (!projectId) return;
+    let current = true;
+    const path = chatsPath(projectId);
+    setCreatingChat(true);
+    api<Chat[]>(path).then(async list => {
+      if (!current) return;
+      const first = list.length ? list : [await api<Chat>(path, post({ initial: true }))];
+      if (current) { setChats(first); setChatId(first[0].id); }
+    }).catch(error => { if (current) setChatError(errorText(error)); })
+      .finally(() => { if (current) setCreatingChat(false); });
+    return () => { current = false; };
+  }, [projectId]);
+
+  function selectChat(id: string) {
+    if (id === chatId) return;
+    setChatId(id);
+    setQueryAction(undefined);
+    setChatError("");
+    closePreview();
+  }
+
+  async function newChat() {
+    setChatError("");
+    setCreatingChat(true);
+    try {
+      const chat = await api<Chat>(chatsPath(projectId), post({ initial: false }));
+      if (activeProject.current !== projectId) return;
+      setChats(previous => [chat, ...previous]);
+      selectChat(chat.id);
+    } catch (error) {
+      if (activeProject.current === projectId) setChatError(errorText(error));
+    } finally {
+      if (activeProject.current === projectId) setCreatingChat(false);
+    }
+  }
 
   async function changeSession(path: string) {
     setBusy(true); setError("");
@@ -274,6 +316,18 @@ export function Workspace() {
         {browsingLatest && <button className="sidebar-add" onClick={() => setFileAction({ operation: "add", folder: "" })}><Plus size={15} /> Add file</button>}
         {files.length > 0 ? <FileTree tree={makeTree(files)} active={document?.version.id === version?.id ? document?.id : undefined}
           open={file => void open(file)} update={browsingLatest ? setFileAction : undefined} /> : <p className="sidebar-note">No files open.</p>}
+        {catalog?.project.id === projectId && <section className="chat-sidebar" aria-label="Chats">
+          <div className="panel-heading history-heading">
+            <h2><MessageSquare size={16} /> Chats <span className="status">{chats.length}/10</span></h2>
+            <button className="quiet small" disabled={creatingChat} onClick={() => void newChat()}><Plus size={15} /> New chat</button>
+          </div>
+          {chatError && <p className="sidebar-note query-error" role="alert">{chatError}</p>}
+          <ul className="chat-list">{chats.map((chat, index) => <li key={chat.id}>
+            <button type="button" aria-current={chat.id === chatId || undefined} onClick={() => selectChat(chat.id)}>
+              <span>{chat.title === "New chat" ? `Chat ${chats.length - index}` : chat.title}</span>
+            </button>
+          </li>)}</ul>
+        </section>}
         <div className="panel-heading history-heading"><h2><History size={16} /> Version history</h2></div>
         <ul className="versions">{catalog?.versions.map(item => <li key={item.id}>
           <button aria-current={version?.id === item.id || undefined} onClick={() => { setVersion(item); closePreview(); }}><span className="chip">{item.label}</span><time dateTime={item.published_at}>{new Date(item.published_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</time>{item.note && <small>{item.note}</small>}</button>
@@ -290,8 +344,13 @@ export function Workspace() {
             <button className="quiet" aria-label="Dismiss save confirmation" onClick={() => setSaveResult(undefined)}>×</button>
           </div>
         </section>}
-        {catalog?.project.id === projectId && <Query key={projectId} project={projectId} versions={catalog.versions}
-          action={queryAction} cite={item => void open({ id: item.file_id, path: item.path }, item)} />}
+        {catalog?.project.id === projectId && chatId && <Query key={chatId} project={projectId} chatId={chatId} versions={catalog.versions}
+          action={queryAction} cite={item => void open({ id: item.file_id, path: item.path }, item)}
+          updateTitle={title => setChats(previous => previous.map(chat => chat.id === chatId ? { ...chat, title } : chat))} />}
+        {catalog && !chatId && <div className="empty">
+          <h1>{creatingChat ? "Opening chats…" : "Open a chat"}</h1>
+          {!creatingChat && <p>Use New chat in the sidebar to start a conversation.</p>}
+        </div>}
         {!catalog && <div className="empty">
           <span className="empty-icon"><MessageSquare size={25} /></span>
           <h1>{loading ? "Opening project…" : "Ask about your documents"}</h1>

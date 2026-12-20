@@ -104,6 +104,25 @@ test("version picker, citation, and versioned file changes work in the browser",
   await expect(preview.getByRole("button", { name: "Remove file" })).toHaveCount(0);
   await exceptions.hover();
   await expect(removeShortcut).toHaveCount(0);
+
+  const chats = page.getByRole("region", { name: "Chats" });
+  const newChat = chats.getByRole("button", { name: "New chat", exact: true });
+  const original = chats.getByRole("button", { name: "What is the international return policy?", exact: true });
+  await expect(original).toBeVisible();
+  for (let count = 2; count <= 10; count++) {
+    await newChat.click();
+    await expect(chats.getByText(`${count}/10`, { exact: true })).toBeVisible();
+  }
+  await expect(log(page)).not.toContainText("60 days");
+  await newChat.click();
+  await expect(chats.getByRole("alert")).toContainText("already has 10 chats");
+  await expect(chats.getByRole("button", { name: "Chat 10", exact: true })).toHaveAttribute("aria-current", "true");
+  await original.click();
+  await expect(log(page)).toContainText("60 days");
+  await expect(page.locator(".scope")).toContainText("v3");
+  await page.reload();
+  await original.click();
+  await expect(log(page)).toContainText("60 days");
 });
 
 test("account menu, theme control, and navigation fit a narrow viewport", async ({ page }) => {

@@ -41,6 +41,11 @@ class ProjectConflict(ValueError):
     pass
 
 
+class ChatLimit(ValueError):
+    def __init__(self):
+        super().__init__("This project already has 10 chats. Open an existing chat to continue.")
+
+
 class ProjectStore:
     def __init__(self, url: str, key: str, *, version_notes: bool = False):
         self.version_notes = version_notes
@@ -64,6 +69,10 @@ class ProjectStore:
                 message = None
             finally:
                 response.close()
+            if message == "chat_limit":
+                raise ChatLimit()
+            if message == "chat_project_unavailable":
+                raise ProjectConflict("The project is unavailable or has expired.")
             if message == "project_limit":
                 raise ValueError("You already have five saved projects.")
             if message == "project_conflict":
@@ -95,6 +104,29 @@ class ProjectStore:
             params["id"] = f"eq.{project_id}"
         rows = self._request("GET", "/rest/v1/workspace_projects", params=params).json()
         return [Project.from_row(row) for row in rows]
+
+    def list_chats(self, project_id: str):
+        return self._request("GET", "/rest/v1/workspace_chats", params={
+            "project_id": f"eq.{project_id}", "select": "id,title", "order": "created_at.desc,id.desc",
+        }).json()
+
+    def create_chat(self, actor: Actor, project_id: str, *, initial: bool):
+        return self._rpc("create_workspace_chat", {
+            "p_owner": require_member(actor), "p_project": project_id, "p_initial": initial,
+        })
+
+    def get_chat(self, project_id: str, chat_id: str):
+        rows = self._request("GET", "/rest/v1/workspace_chats", params={
+            "project_id": f"eq.{project_id}", "id": f"eq.{chat_id}", "select": "id,title,state,revision",
+        }).json()
+        return rows[0] if rows else None
+
+    def save_chat(self, project_id: str, chat_id: str, revision: int, title: str, state: dict):
+        rows = self._request("PATCH", "/rest/v1/workspace_chats", params={
+            "project_id": f"eq.{project_id}", "id": f"eq.{chat_id}", "revision": f"eq.{revision}", "select": "id",
+        }, json={"state": state, "title": title, "revision": revision + 1},
+            extra_headers={"Prefer": "return=representation"}).json()
+        return bool(rows)
 
     def take_rate(self, limits: list[dict]) -> int:
         return self._rpc("take_workspace_rate", {"p_limits": limits})

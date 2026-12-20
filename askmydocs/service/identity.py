@@ -24,6 +24,7 @@ class Session:
     claims: dict = field(default_factory=dict)
     temporary: TemporaryProject | None = None
     conversations: dict = field(default_factory=dict)
+    legacy_chat_ids: dict[str, str] = field(default_factory=dict)
     lock: Lock = field(default_factory=Lock)
 
 

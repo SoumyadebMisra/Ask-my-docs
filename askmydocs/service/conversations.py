@@ -72,11 +72,34 @@ class Pending:
 
 @dataclass
 class Conversation:
-    id: str = field(default_factory=lambda: uuid4().hex)
+    id: str = field(default_factory=lambda: str(uuid4()))
+    title: str = "New chat"
+    revision: int = 0
     default: tuple[str, ...] = ()
     turns: list[dict] = field(default_factory=list)
     pending: Pending | None = None
     last_confirmation: tuple[str, dict] | None = None
+
+    @classmethod
+    def from_row(cls, row):
+        state = row["state"]
+        pending = state.get("pending")
+        return cls(id=row["id"], title=row["title"], revision=row["revision"],
+                   default=tuple(state.get("default", ())), turns=state.get("turns", []),
+                   pending=Pending(**pending) if pending else None,
+                   last_confirmation=state.get("last_confirmation"))
+
+    def label(self):
+        return {"id": self.id, "title": self.title}
+
+    def name_from(self, question):
+        if self.title == "New chat":
+            self.title = (" ".join(TAG.sub("", question).split()) or question)[:80]
+
+    def state(self):
+        return {"default": self.default, "turns": self.turns,
+                "pending": vars(self.pending) if self.pending else None,
+                "last_confirmation": self.last_confirmation}
 
     def record(self, turn: dict, scope: tuple[str, ...]):
         if not self.default:
@@ -86,4 +109,4 @@ class Conversation:
         self.pending = None
 
     def summary(self):
-        return {"id": self.id, "default": self.default, "turns": self.turns}
+        return {**self.label(), "default": self.default, "turns": self.turns}

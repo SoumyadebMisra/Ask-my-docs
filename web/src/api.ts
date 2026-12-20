@@ -45,5 +45,9 @@ export type Picker = {
   kind: "selection"; pending_id: string; question: string; minimum: number;
   selected: string[]; reason: string; versions: Version[];
 };
-export type QueryResult = Picker | { kind: "answer"; turn: Turn; default: string[] };
+export type QueryResult = (Picker | { kind: "answer"; turn: Turn; default: string[] }) & { chat_title: string };
+export type Chat = { id: string; title: string };
+export const chatsPath = (project: string) => projectPath(project) + "/chats";
+export const conversationPath = (project: string, chat: string, suffix = "") =>
+  projectPath(project) + "/conversation" + suffix + "?chat_id=" + encodeURIComponent(chat);
 export type Conversation = { id: string; default: string[]; turns: Turn[]; pending?: Picker | null };

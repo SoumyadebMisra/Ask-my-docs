@@ -121,6 +121,7 @@ def create_app(*, catalog=None, origin=None, oidc=True, serve_ui=True, indexes=N
                 if temporary is not None:
                     session.temporary = temporary
                     session.conversations.clear()
+                    session.legacy_chat_ids.clear()
                 return project_summary(project)
 
         return await run_in_threadpool(create)

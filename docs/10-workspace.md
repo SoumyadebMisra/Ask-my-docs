@@ -15,7 +15,7 @@ In another terminal, run `npm --prefix web ci` and `npm --prefix web run dev`. O
 
 Use the existing Auth0 client and add `http://localhost:5173/auth/callback` as an allowed callback. Authorize new deployment origins explicitly. Set `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, and `AUTH0_CLIENT_SECRET` on the server. Auth0 issues the verified issuer and subject used to find existing projects.
 
-For saved projects, set the existing `SUPABASE_URL` and `SUPABASE_SECRET_KEY` on the API server. A guest can import a temporary project without these settings. The API uses the existing upload and storage budgets. Guest projects and workspace conversations live in a bounded server session. Private sources and account sessions stay on the application origin.
+For saved projects, set the existing `SUPABASE_URL` and `SUPABASE_SECRET_KEY` on the API server. A guest can import a temporary project without these settings. The API uses the existing upload and storage budgets. Guest projects and guest conversations live in a bounded server session. Private sources and account sessions stay on the application origin.
 
 ## Verify the shell
 
@@ -28,6 +28,14 @@ A label such as v2 resolves to a project-qualified snapshot ID on the server. Th
 Citations carry a snapshot ID, file ID and line range. The preview fetches that specific file from the immutable snapshot, so saving a newer version leaves older links intact. The server returns an unavailable message once a snapshot expires. If generation is disabled, the UI shows the retrieved passages for manual verification.
 
 Run the workspace tests with `.venv/bin/python -m unittest discover -s tests -p test_versioned_workspace.py -v`. They query disposable copies of two versions through FastAPI, including missing versions, retrying an index and opening a cited file. The tests use a small deterministic embedder so they can run offline.
+
+## Chat history
+
+**New chat** creates a separate conversation. The **Chats** list below the file tree opens previous conversations and shows the count for the current project. Each chat keeps its own selected versions, latest 30 question-and-answer turns, and any pending version choice. The first question names the chat. At 10 chats, the server rejects another creation and leaves the current chat open.
+
+Chats for signed-in members live in Supabase and share the saved project's expiry. Guest chats last for the temporary session. Apply `supabase/migrations/005_workspace_chats.sql` to the target Supabase database before deploying this version of the app. The migration creates a private table, a server-only function that enforces the limit across browser sessions, and a foreign key that removes chats with the project.
+
+Verify that opening another chat leaves the first chat intact, reloading preserves the signed-in history, and an eleventh chat shows an error. Chat data from earlier releases lived in application memory and cannot be recovered after that process ends.
 
 ## Comparison
 

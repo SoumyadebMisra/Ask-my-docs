@@ -159,6 +159,14 @@ dialog fieldset { border: 1px solid var(--line); }
 .removed { color: var(--negative); }
 .diff-hunk { padding: .3rem .5rem; background: var(--base); border-radius: .4rem; margin: .3rem 0; }
 .diff-hunk pre { margin: .2rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-list { list-style: none; padding: 0 .55rem; margin: 0; }
+.chat-list button {
+  width: 100%; min-width: 0; justify-content: flex-start; border-color: transparent;
+  background: transparent; text-align: left;
+}
+.chat-list button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-list button:hover, .chat-list button[aria-current=true] { background: var(--subtle); }
+.chat-list button[aria-current=true] { color: var(--accent); }
 .file-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin: .25rem .9rem .7rem; }
 .sidebar-add { margin: .25rem .75rem; }
 .tree .folder-add { margin-inline-start: .25rem; width: auto; color: var(--accent); }

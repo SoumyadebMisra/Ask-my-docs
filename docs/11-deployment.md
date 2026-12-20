@@ -6,11 +6,11 @@ The repository-root `Dockerfile` is the build entry point. The production contai
 
 The [Render Blueprint](../render.yaml) builds the container from `workspace-deployment`, uses `/api/health` for health checks, and reads Render's public URL as the allowed origin. It uses Render Free for staging, with 512 MB RAM and 0.1 CPU. The deployment check runs the production image with those limits and measures the first query and a warm follow-up. [Render compute plans](https://render.com/docs/compute-plans)
 
-Render Free sleeps after 15 minutes without traffic, and waking it can take about a minute. A restart clears temporary projects, conversations and indexes. Saved versions remain in Supabase, and their indexes rebuild on demand. [Render Free limits](https://render.com/docs/free)
+Render Free sleeps after 15 minutes without traffic, and waking it can take about a minute. A restart clears temporary projects, guest chats and indexes. Saved versions remain in Supabase, and their indexes rebuild on demand. [Render Free limits](https://render.com/docs/free)
 
 1. Create a Blueprint in Render using this repository and the `workspace-deployment` branch. Keep its generated `WORKSPACE_OIDC_SECRET` and enter the Auth0 and Supabase values in Render's environment settings.
 2. Register the exact Render HTTPS URL plus `/auth/callback` in Auth0. For a custom domain set `WORKSPACE_ORIGIN` to its HTTPS origin. Add the new callback before retiring an old one.
-3. Use a separate Supabase project for staging. Apply migrations 001 through 003 and copy disposable project rows and ZIPs with the same owner keys, object paths and revisions. Apply 004 and enable `WORKSPACE_VERSION_NOTES=true` if testing saved notes. Configure cleanup for the staging project.
+3. Use a separate Supabase project for staging. Apply migrations 001 through 003 and copy disposable project rows and ZIPs with the same owner keys, object paths and revisions. Apply 004 and enable `WORKSPACE_VERSION_NOTES=true` if testing saved notes. Apply 005 before deploying saved chat history. Configure cleanup for the staging project.
 4. Run the guest smoke test against the rendered HTTPS URL. Sign in with the staging owner and try a second account. Compare two copied snapshots, open a citation, save an edit, and query both the old and new versions.
 5. Switch the public link only after staging passes. Use the production Supabase configuration for the production service. Keep the previous service available during cutover so you can restore the old link if needed.
 
