@@ -5,7 +5,6 @@ from http.cookiejar import CookieJar
 from io import BytesIO
 import json
 from time import sleep
-from urllib.error import URLError
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 from zipfile import ZipFile
 
@@ -14,19 +13,19 @@ def smoke(origin: str):
     origin = origin.rstrip("/")
     client = build_opener(HTTPCookieProcessor(CookieJar()))
 
-    def call(path, *, payload=None, raw=None, accept_json=True):
+    def call(path, *, payload=None, raw=None, accept_json=True, timeout=60):
         headers = {"Origin": origin}
         if payload is not None:
             raw = json.dumps(payload).encode()
             headers["Content-Type"] = "application/json"
-        with client.open(Request(origin + path, data=raw, headers=headers), timeout=60) as result:
+        with client.open(Request(origin + path, data=raw, headers=headers), timeout=timeout) as result:
             return json.load(result) if accept_json else result.read().decode()
 
     for attempt in range(30):
         try:
-            assert call("/api/health")["ok"] is True
+            assert call("/api/health", timeout=2)["ok"] is True
             break
-        except URLError:
+        except OSError:
             if attempt == 29:
                 raise
             sleep(1)
