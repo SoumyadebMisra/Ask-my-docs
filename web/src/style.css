@@ -80,6 +80,16 @@ h2 { font-size: .9rem; }
 .tree button span { overflow-wrap: anywhere; min-width: 0; }
 .tree button svg, .tree summary svg { flex-shrink: 0; color: var(--muted); }
 .tree button[aria-current=true], .versions button[aria-current=true] { background: var(--subtle); color: var(--accent); }
+.file-row { display: flex; align-items: center; gap: .15rem; }
+.file-row .file-open { flex: 1; min-width: 0; }
+.file-row-actions { display: flex; flex-shrink: 0; gap: .1rem; }
+.tree .file-row-actions button { justify-content: center; width: 1.75rem; min-height: 1.75rem; padding: 0; }
+.tree .file-row-actions button:hover svg, .tree .file-row-actions button:focus-visible svg { color: var(--accent); }
+.tree .file-row-actions .file-remove:hover svg, .tree .file-row-actions .file-remove:focus-visible svg { color: var(--negative); }
+@media (hover: hover) and (pointer: fine) {
+  .file-row-actions { opacity: 0; pointer-events: none; }
+  .file-row:hover .file-row-actions, .file-row:focus-within .file-row-actions { opacity: 1; pointer-events: auto; }
+}
 .versions button { flex-wrap: wrap; }
 .versions time { font-size: .73rem; color: var(--muted); }
 .versions small { width: 100%; overflow-wrap: anywhere; }

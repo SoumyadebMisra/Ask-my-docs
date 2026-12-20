@@ -37,7 +37,7 @@ In the sample fixture, compare v1 and v2. Open the returns diff and inspect the 
 
 ## Preview and update files
 
-Open a file from the tree or a citation to preview its text and line numbers. In the latest saved version, signed-in members can replace a file's contents with an uploaded Markdown or text file, remove a file, or add a file using the button at the project root or inside a folder. A replacement keeps the target path. Guests can preview files in their temporary project.
+Open a file from the tree or a citation to preview its text and line numbers. In the latest saved version, signed-in members can replace a file's contents with an uploaded Markdown or text file, remove a file, or add a file using the button at the project root or inside a folder. A replacement keeps the target path. Hover or keyboard-focus a file row in the sidebar to find its replace and remove shortcuts. The shortcuts stay visible on touchscreens. Guests can preview files in their temporary project.
 
 Each confirmation saves one operation as a new immutable snapshot. The server checks ownership, expected revision, UTF-8 text, safe paths and size limits before publishing. A competing save requires reopening the latest version before submitting again. Chroma indexes the complete new snapshot, including unchanged files. If indexing fails, retry that index without creating a version. Chat keeps its current version scope until the user changes it.
 

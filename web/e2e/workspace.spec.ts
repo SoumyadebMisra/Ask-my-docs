@@ -51,9 +51,17 @@ test("version picker, citation, and versioned file changes work in the browser",
   await expect(preview).toContainText("30 days");
   await expect(preview.locator(".highlight").filter({ hasText: "clearance" })).toBeVisible();
   await expect(preview.getByRole("button", { name: "Replace file" })).toHaveCount(0);
-  await page.getByRole("button", { name: "returns.md", exact: true }).click();
-  await expect(preview).toContainText("45 days");
-  await preview.getByRole("button", { name: "Replace file" }).click();
+  const returns = page.getByRole("button", { name: "returns.md", exact: true });
+  const replaceShortcut = page.getByRole("button", { name: "Replace policies/returns.md", exact: true });
+  await expect(replaceShortcut.locator("..")).toHaveCSS("opacity", "0");
+  await returns.hover();
+  await expect(replaceShortcut.locator("..")).toHaveCSS("opacity", "1");
+  await log(page).hover();
+  await returns.focus();
+  await expect(replaceShortcut.locator("..")).toHaveCSS("opacity", "1");
+  await returns.press("Tab");
+  await expect(replaceShortcut).toBeFocused();
+  await replaceShortcut.press("Enter");
   const replace = page.getByRole("dialog", { name: "Replace file" });
   await expect(replace.getByLabel("Version note")).toHaveCount(0);
   await replace.getByLabel("Replacement file").setInputFiles({
@@ -80,7 +88,9 @@ test("version picker, citation, and versioned file changes work in the browser",
   const exceptions = page.getByRole("button", { name: "exceptions.txt", exact: true });
   await exceptions.click();
   await expect(preview).toContainText("No exceptions.");
-  await preview.getByRole("button", { name: "Remove file" }).click();
+  const removeShortcut = page.getByRole("button", { name: "Remove policies/exceptions.txt", exact: true });
+  await exceptions.hover();
+  await removeShortcut.click();
   const remove = page.getByRole("dialog", { name: "Remove file" });
   await remove.getByRole("button", { name: "Cancel" }).click();
   await expect(exceptions).toBeVisible();
@@ -92,6 +102,8 @@ test("version picker, citation, and versioned file changes work in the browser",
   await exceptions.click();
   await expect(preview).toContainText("No exceptions.");
   await expect(preview.getByRole("button", { name: "Remove file" })).toHaveCount(0);
+  await exceptions.hover();
+  await expect(removeShortcut).toHaveCount(0);
 });
 
 test("account menu, theme control, and navigation fit a narrow viewport", async ({ page }) => {

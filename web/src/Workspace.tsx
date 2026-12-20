@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, FileText, FolderClosed, GitBranch, History, LogOut, MessageSquare, Plus, SunMoon } from "lucide-react";
+import { BookOpen, FileText, FileUp, FolderClosed, GitBranch, History, LogOut, MessageSquare, Plus, SunMoon, Trash2 } from "lucide-react";
 import { Query, type QueryAction } from "./Query";
 import { FileUpdateDialog, type FileAction, type FileUpdate, type SavedVersion } from "./FileUpdate";
 import { zipSync } from "fflate";
@@ -47,18 +47,29 @@ function makeTree(files: FileRef[]): Folder {
   return root;
 }
 
-function FileTree({ tree, active, open, add, folder = "" }: {
-  tree: Folder; active?: string; open: (file: FileRef) => void; add?: (folder: string) => void; folder?: string;
+function FileTree({ tree, active, open, update, folder = "" }: {
+  tree: Folder; active?: string; open: (file: FileRef) => void; update?: (action: FileAction) => void; folder?: string;
 }) {
   return <ul className="tree">
     {[...tree.folders].map(([name, node]) => {
       const path = folder ? folder + "/" + name : name;
       return <li key={name}><details open><summary><FolderClosed size={15} /> {name}</summary>
-        <FileTree tree={node} active={active} open={open} add={add} folder={path} />
-        {add && <button type="button" className="quiet folder-add" aria-label={`Add file to ${path}`} onClick={() => add(path)}><Plus size={15} /> Add file</button>}
+        <FileTree tree={node} active={active} open={open} update={update} folder={path} />
+        {update && <button type="button" className="quiet folder-add" aria-label={`Add file to ${path}`}
+          onClick={() => update({ operation: "add", folder: path })}><Plus size={15} /> Add file</button>}
       </details></li>;
     })}
-    {tree.files.map(file => <li key={file.id}><button type="button" aria-current={file.id === active || undefined} onClick={() => open(file)}><FileText size={15} /><span>{file.path.split("/").at(-1)}</span></button></li>)}
+    {tree.files.map(file => <li key={file.id} className="file-row">
+      <button type="button" className="file-open" aria-current={file.id === active || undefined} onClick={() => open(file)}>
+        <FileText size={15} /><span>{file.path.split("/").at(-1)}</span>
+      </button>
+      {update && <div className="file-row-actions">
+        <button type="button" className="quiet" aria-label={`Replace ${file.path}`} title="Replace file"
+          onClick={() => update({ operation: "replace", path: file.path })}><FileUp size={15} aria-hidden="true" /></button>
+        <button type="button" className="quiet file-remove" aria-label={`Remove ${file.path}`} title="Remove file"
+          onClick={() => update({ operation: "remove", path: file.path })}><Trash2 size={15} aria-hidden="true" /></button>
+      </div>}
+    </li>)}
   </ul>;
 }
 
@@ -262,7 +273,7 @@ export function Workspace() {
         {version && <p className="sidebar-note">Browsing {version.label}</p>}
         {browsingLatest && <button className="sidebar-add" onClick={() => setFileAction({ operation: "add", folder: "" })}><Plus size={15} /> Add file</button>}
         {files.length > 0 ? <FileTree tree={makeTree(files)} active={document?.version.id === version?.id ? document?.id : undefined}
-          open={file => void open(file)} add={browsingLatest ? folder => setFileAction({ operation: "add", folder }) : undefined} /> : <p className="sidebar-note">No files open.</p>}
+          open={file => void open(file)} update={browsingLatest ? setFileAction : undefined} /> : <p className="sidebar-note">No files open.</p>}
         <div className="panel-heading history-heading"><h2><History size={16} /> Version history</h2></div>
         <ul className="versions">{catalog?.versions.map(item => <li key={item.id}>
           <button aria-current={version?.id === item.id || undefined} onClick={() => { setVersion(item); closePreview(); }}><span className="chip">{item.label}</span><time dateTime={item.published_at}>{new Date(item.published_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</time>{item.note && <small>{item.note}</small>}</button>
